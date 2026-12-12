@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetLens — raio-X da sua internet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232b6cb0'/%3E%3Cstop offset='1' stop-color='%237c4dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='38' height='38' rx='10' fill='url(%23g)'/%3E%3Cpolyline points='7,22 14,22 17,14 21,28 24,22 33,22' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #2b4166 transparent; }
+  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2b4166; border-radius:6px; } ::-webkit-scrollbar-track { background:transparent; }
+  ::selection { background:rgba(77,163,255,.35); }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#e8eff9; min-height:100vh;
+    background: radial-gradient(1200px 600px at 85% -10%, rgba(77,163,255,.15), transparent 60%),
+                radial-gradient(900px 520px at 5% 0%, rgba(255,107,87,.08), transparent 55%), #081020; }
+  header.top { background:linear-gradient(90deg,#0a1a33,#112c52); color:#fff; padding:12px 20px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-bottom:1px solid #24406b; box-shadow:0 2px 16px rgba(0,0,0,.45); }
+  header.top .brand { font-size:17px; font-weight:800; letter-spacing:.02em; display:flex; align-items:center; gap:10px; }
+  header.top .brand span { opacity:.62; font-weight:500; font-size:13.5px; }
+  .logo { width:34px; height:34px; flex:0 0 auto; filter:drop-shadow(0 0 10px rgba(77,163,255,.45)); }
+  .helpsec h3 { color:#bcd7ff; font-size:14.5px; margin:18px 0 6px; }
+  .helpsec h3:first-child { margin-top:2px; }
+  .helpsec p, .helpsec li { font-size:13.5px; line-height:1.65; color:#c6d8ee; }
+  .helpsec ul, .helpsec ol { margin:4px 0 8px; padding-left:22px; }
+  .helpsec code { background:#0c1628; border:1px solid #22365a; border-radius:5px; padding:0 5px; font-size:12.5px; color:#a9d3ff; }
+  .faqitem { border-top:1px solid #1e2f4d; padding:9px 0; }
+  .faqitem summary { cursor:pointer; font-weight:700; color:#e8eff9; font-size:14px; }
+  .faqitem p { margin:6px 0 2px; }
+  .helptable td, .helptable th { text-align:left; white-space:normal; }
+  .pill { margin-left:auto; font-size:12.5px; font-weight:600; padding:5px 12px; border-radius:999px; background:#1faa59; color:#fff; box-shadow:0 0 12px rgba(46,204,113,.45); }
+  .pill.warn { background:#d97706; box-shadow:0 0 12px rgba(255,184,77,.45); } .pill.bad { background:#e05244; box-shadow:0 0 12px rgba(255,107,87,.5); }
+  main { max-width:1060px; margin:0 auto; padding:22px 16px 30px; display:flex; flex-direction:column; gap:18px; }
+
+  /* ===== hero: a resposta primeiro ===== */
+  .hero { background:linear-gradient(165deg, rgba(255,107,87,.13), rgba(16,27,48,.15) 50%), #101b30; border:1px solid #2b4166; border-radius:16px; box-shadow:0 14px 44px rgba(0,0,0,.45), 0 0 30px rgba(255,107,87,.07); padding:24px 26px 20px; }
+  .hero.ok { background:linear-gradient(165deg, rgba(52,211,153,.10), rgba(16,27,48,.15) 50%), #101b30; box-shadow:0 14px 44px rgba(0,0,0,.45); }
+  .hero h1 { font-size:27px; line-height:1.25; margin:0 0 8px; color:#f2f7ff; letter-spacing:-.01em; }
+  .hero .explain { font-size:15.5px; line-height:1.6; margin:0 0 18px; color:#a9bed8; max-width:820px; }
+  .path { display:flex; align-items:stretch; gap:0; flex-wrap:wrap; }
+  .seg { flex:1 1 180px; border-radius:12px; padding:13px 15px; background:#0c1628; border:1px solid #263b63; position:relative; transition:border-color .2s, box-shadow .2s; }
+  .seg .where { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#8fa6bd; display:flex; align-items:center; gap:7px; }
+  .seg .where svg { width:17px; height:17px; flex:0 0 auto; }
+  .seg .metric { font-size:26px; font-weight:800; margin:4px 0 1px; color:#e8eff9; }
+  .seg .metric small { font-size:13px; font-weight:600; color:#7e97b5; }
+  .seg .status { font-size:13px; font-weight:700; }
+  .seg .note { font-size:11.5px; color:#7e97b5; margin-top:2px; line-height:1.45; }
+  .seg .badge { position:absolute; top:-11px; right:10px; background:linear-gradient(90deg,#ff6b57,#e05244); color:#fff; font-size:10.5px; font-weight:800; letter-spacing:.05em; padding:3px 9px; border-radius:999px; display:none; box-shadow:0 0 14px rgba(255,107,87,.55); }
+  .seg.bad { background:linear-gradient(165deg, rgba(255,107,87,.20), rgba(255,107,87,.05)), #1a1426; border-color:#ff6b57; animation:segPulse 2.2s ease-in-out infinite; }
+  .seg.bad .metric, .seg.bad .status { color:#ff8a75; } .seg.bad .where { color:#ffb0a3; } .seg.bad .badge { display:block; }
+  @keyframes segPulse { 0%,100% { box-shadow:0 0 0 1px rgba(255,107,87,.30), 0 0 16px rgba(255,107,87,.16); } 50% { box-shadow:0 0 0 1px rgba(255,107,87,.65), 0 0 30px rgba(255,107,87,.36); } }
+  @media (prefers-reduced-motion: reduce) { .seg.bad { animation:none; } }
+  .seg.warn { background:linear-gradient(165deg, rgba(255,184,77,.15), rgba(255,184,77,.04)), #171a26; border-color:#d97706; }
+  .seg.warn .metric, .seg.warn .status { color:#ffb84d; } .seg.warn .where { color:#ffd9a0; }
+  .seg.ok { border-color:rgba(52,211,153,.40); } .seg.ok .metric, .seg.ok .status { color:#3ddc97; }
+  .arrow { align-self:center; font-size:22px; font-weight:800; color:#4da3ff; padding:0 8px; text-shadow:0 0 12px rgba(77,163,255,.7); }
+  @media (max-width:640px){ .arrow{ transform:rotate(90deg); padding:4px 0; } .path{ flex-direction:column; } }
+  .nextstep { margin-top:16px; background:rgba(77,163,255,.12); border:1px solid rgba(77,163,255,.35); border-radius:10px; padding:11px 15px; font-size:14px; line-height:1.55; color:#cfe3ff; }
+  .nextstep b { color:#ffffff; }
+
+  /* ===== agora ===== */
+  .now { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+  .nowcard { background:linear-gradient(180deg,#14233d,#101b30); border:1px solid #263b63; border-top:3px solid #2b4166; border-radius:12px; box-shadow:0 8px 26px rgba(0,0,0,.35); padding:14px 16px; }
+  .nowcard.bad { border-top-color:#ff6b57; } .nowcard.warn { border-top-color:#d97706; } .nowcard.ok { border-top-color:#34d399; }
+  .nowcard .label { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#8fa6bd; }
+  .nowcard .value { font-size:31px; font-weight:800; margin:2px 0; color:#eef4fc; }
+  .nowcard .value small { font-size:14px; font-weight:600; color:#7e97b5; }
+  .nowcard .hint { font-size:12.5px; color:#7e97b5; }
+  .nowcard.bad .value { color:#ff7a66; } .nowcard.warn .value { color:#ffb84d; } .nowcard.ok .value { color:#3ddc97; }
+
+  /* ===== filtros compactos ===== */
+  .filters { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; font-size:13px; background:#101b30; border:1px solid #263b63; border-radius:12px; padding:10px 14px; box-shadow:0 8px 26px rgba(0,0,0,.35); color:#cfe0f2; }
+  .segbtns { display:inline-flex; border:1px solid #2b4166; border-radius:9px; overflow:hidden; background:#0c1628; }
+  .segbtns button { border:0; border-radius:0; background:transparent; padding:6px 12px; font-size:12.5px; font-weight:600; color:#9db9d9; cursor:pointer; transition:background .15s, color .15s; }
+  .segbtns button:hover { color:#eaf2ff; }
+  .segbtns button.active { background:linear-gradient(180deg,#2b6cb0,#1d4e89); color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.18); }
+  .segbtns button + button { border-left:1px solid #22365a; }
+  button.plain { cursor:pointer; border:1px solid #33527d; background:#16294a; color:#bcd7ff; border-radius:7px; padding:5px 11px; font-size:12.5px; font-weight:600; }
+  button.plain:hover { background:#1d3560; }
+  label.chk { display:inline-flex; gap:5px; align-items:center; cursor:pointer; }
+  input[type="checkbox"] { accent-color:#4da3ff; }
+  input[type="datetime-local"] { font-size:12.5px; padding:4px 7px; border:1px solid #33527d; border-radius:7px; background:#0c1628; color:#e8eff9; }
+  details.adv summary { cursor:pointer; font-size:12.5px; font-weight:600; color:#9db9d9; }
+  details.adv .body { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding-top:8px; font-size:13px; }
+  .muted { color:#7e97b5; font-size:12px; }
+
+  /* ===== cards principais ===== */
+  .card { background:linear-gradient(180deg,#121f36,#101b30); border:1px solid #263b63; border-radius:14px; box-shadow:0 10px 32px rgba(0,0,0,.38); padding:17px 19px; }
+  .card h2 { font-size:16px; margin:0 0 4px; color:#f0f5fd; }
+  .card .sub { font-size:13px; color:#8fa6bd; margin:0 0 10px; line-height:1.55; }
+  .chartwrap { position:relative; }
+  canvas.chart { width:100%; height:300px; display:block; }
+  canvas.chart.small { height:220px; }
+  .tooltip { position:absolute; pointer-events:none; background:rgba(7,15,30,.96); border:1px solid #33527d; color:#eaf2ff; font-size:12px; border-radius:8px; padding:8px 11px; line-height:1.55; display:none; z-index:4; white-space:pre-line; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+  .swatch { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; box-shadow:0 0 8px currentColor; }
+
+  .proofs { display:flex; flex-direction:column; }
+  .proof { display:flex; gap:12px; padding:10px 2px; border-bottom:1px solid #1e2f4d; align-items:flex-start; }
+  .proof:last-child { border-bottom:0; }
+  .proof .dot { flex:0 0 auto; width:11px; height:11px; border-radius:50%; margin-top:5px; background:#647b99; }
+  .proof.alta .dot { background:#ff6b57; box-shadow:0 0 10px rgba(255,107,87,.85); }
+  .proof.media .dot { background:#ffb84d; box-shadow:0 0 10px rgba(255,184,77,.8); }
+  .proof.baixa .dot { background:#4da3ff; box-shadow:0 0 10px rgba(77,163,255,.8); }
+  .proof .t { font-size:14.5px; font-weight:700; color:#eef4fc; }
+  .proof .e { font-size:13px; color:#9db9d9; line-height:1.5; margin-top:1px; }
+  ol.steps { margin:0; padding-left:22px; font-size:14px; line-height:1.6; color:#d7e5f5; }
+  ol.steps li { margin:5px 0; } ol.steps li::marker { color:#4da3ff; font-weight:800; }
+
+  details.more { background:#101b30; border:1px solid #263b63; border-radius:12px; box-shadow:0 8px 26px rgba(0,0,0,.32); padding:10px 16px; }
+  details.more summary { cursor:pointer; font-size:14px; font-weight:700; color:#e8eff9; padding:4px 0; }
+  details.more summary:hover { color:#8fc0ff; }
+  details.more .inner { padding:8px 0 6px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; color:#dce8f7; }
+  th, td { border-bottom:1px solid #1d2c49; padding:5px 7px; text-align:right; white-space:nowrap; }
+  th { background:#16294a; color:#bcd7ff; font-size:11px; text-transform:uppercase; letter-spacing:.03em; }
+  tbody tr:hover td, table tr:hover td { background:rgba(77,163,255,.06); }
+  td:first-child, th:first-child { text-align:left; }
+  td.flags { text-align:left; white-space:normal; color:#ff9d8f; font-size:11.5px; }
+  .tablewrap { overflow-x:auto; margin-bottom:12px; }
+  .finding-row { padding:8px 2px; border-bottom:1px solid #1e2f4d; font-size:13px; line-height:1.55; color:#d7e5f5; }
+  .finding-row:last-child { border-bottom:0; }
+  .finding-row .sev { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; }
+  .sev.alta { color:#ff7a66; } .sev.media { color:#ffb84d; } .sev.baixa { color:#6cb2ff; } .sev.info { color:#8fa6bd; }
+  .finding-row .act { color:#9db9d9; }
+  .rgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
+  .ritem { background:#0c1628; border-radius:10px; padding:11px 13px; border:1px solid #263b63; }
+  .ritem .l { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#7e97b5; }
+  .ritem .v { font-size:16px; font-weight:800; margin:3px 0 1px; color:#eef4fc; word-break:break-word; }
+  .ritem .s { font-size:12px; color:#7e97b5; line-height:1.45; }
+  .ritem.bad .v { color:#ff7a66; } .ritem.ok .v { color:#3ddc97; }
+  .rerr { font-size:12.5px; color:#ffd9a0; background:rgba(255,184,77,.12); border:1px solid rgba(217,119,6,.45); border-radius:9px; padding:10px 13px; line-height:1.55; margin:0 0 10px; }
+  .sysbox { font-size:12.5px; color:#bfe0ff; background:rgba(77,163,255,.10); border:1px solid rgba(77,163,255,.35); border-radius:9px; padding:10px 13px; line-height:1.55; margin:12px 0 0; }
+  .sysbox code { color:#eaf4ff; word-break:break-word; }
+  .wgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px 14px; }
+  .wfield label { display:block; font-size:11.5px; font-weight:700; color:#8fa6bd; margin-bottom:4px; }
+  .wfield input, .wfield select { width:100%; background:#0c1628; border:1px solid #33527d; color:#e8eff9; border-radius:8px; padding:8px 10px; font-size:13px; }
+  .wfield input:focus, .wfield select:focus { outline:2px solid rgba(77,163,255,.55); outline-offset:1px; }
+  .wchecks { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:12px; font-size:13px; color:#cfe0f2; }
+  .wbtns { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
+  .wbtns #wizResult { color:#bcd7ff; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; }
+  .tabs button { cursor:pointer; border:1px solid #2b4166; background:#101b30; color:#9db9d9; border-radius:999px; padding:8px 18px; font-size:13.5px; font-weight:700; transition:all .15s; }
+  .tabs button:hover { color:#eaf2ff; border-color:#33527d; }
+  .tabs button.active { background:linear-gradient(180deg,#2b6cb0,#1d4e89); color:#fff; border-color:#2b6cb0; box-shadow:0 0 16px rgba(77,163,255,.35); }
+  [data-tab][hidden] { display:none !important; }
+  .logfilters { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:end; margin-bottom:12px; font-size:13px; color:#cfe0f2; }
+  .logfilters label { display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:700; color:#8fa6bd; }
+  .logfilters select, .logfilters input[type="text"] { background:#0c1628; border:1px solid #33527d; color:#e8eff9; border-radius:8px; padding:7px 10px; font-size:13px; }
+  .logfilters .chk { flex-direction:row; align-items:center; }
+  .lvl { font-weight:800; font-size:10.5px; padding:2px 8px; border-radius:999px; background:#16294a; color:#9db9d9; white-space:nowrap; }
+  .lvl-ERROR, .lvl-EXCEPTION, .lvl-ANOMALIA, .lvl-CRIT, .lvl-ALERT, .lvl-EMERG { background:rgba(255,107,87,.18); color:#ff9d8f; }
+  .lvl-WARNING, .lvl-NOTICE { background:rgba(255,184,77,.16); color:#ffb84d; }
+  .lvl-INFO, .lvl-DEBUG { background:rgba(77,163,255,.14); color:#9dc4ff; }
+  .snap a { color:#6cb2ff; font-size:12.5px; margin-right:10px; } .snap a:hover { color:#a9d3ff; }
+  .snap li { margin:3px 0; font-size:12.5px; color:#d7e5f5; }
+  pre.log { background:#060d1a; border:1px solid #1e2f4d; color:#a9d3ff; font-size:11.5px; line-height:1.55; padding:11px 13px; border-radius:9px; max-height:260px; overflow:auto; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lgGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b6cb0"/><stop offset="1" stop-color="#7c4dff"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#lgGrad)"/><polyline points="7,22 14,22 17,14 21,28 24,22 33,22" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div>NetLens <span>— raio-X da sua internet</span></div>
+  </div>
+  <span class="pill" id="statusPill">…</span>
+</header>
+<main>
+
+  <nav class="tabs" id="tabNav">
+    <button data-tabbtn="overview" class="active">Visão geral</button>
+    <button data-tabbtn="router">Roteador</button>
+    <button data-tabbtn="logs">Logs</button>
+    <button data-tabbtn="config">Configuração</button>
+    <button data-tabbtn="help">Ajuda</button>
+  </nav>
+
+  <!-- ===== A RESPOSTA, PRIMEIRO ===== -->
+  <section class="hero" id="heroCard" data-tab="overview">
+    <h1 id="heroTitle">Analisando a conexão…</h1>
+    <p class="explain" id="heroExplain"></p>
+    <div class="path" id="pathDiagram">
+      <div class="seg" id="seg1">
+        <span class="badge">PROBLEMA AQUI</span>
+        <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>1 · Computador → roteador (Wi-Fi)</div>
+        <div class="metric" id="seg1Val">—</div>
+        <div class="status" id="seg1Status"></div>
+        <div class="note" id="seg1Note"></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="seg" id="seg2">
+        <span class="badge">PROBLEMA AQUI</span>
+        <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="18" height="9" rx="2"/><path d="M7 10V4M17 10V4"/><circle cx="7.5" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/></svg>2 · Roteador → provedor (CRAVNET)</div>
+        <div class="metric" id="seg2Val">—</div>
+        <div class="status" id="seg2Status"></div>
+        <div class="note" id="seg2Note"></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="seg" id="seg3">
+        <span class="badge">PROBLEMA AQUI</span>
+        <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>3 · Provedor → internet</div>
+        <div class="metric" id="seg3Val">—</div>
+        <div class="status" id="seg3Status"></div>
+        <div class="note" id="seg3Note"></div>
+      </div>
+    </div>
+    <div class="nextstep" id="heroNext" style="display:none"></div>
+  </section>
+
+  <!-- ===== AGORA ===== -->
+  <section class="now" id="nowCards" data-tab="overview"></section>
+
+  <!-- ===== FILTROS (compactos) ===== -->
+  <section class="filters" data-tab="overview">
+    <span class="segbtns" id="presetBtns">
+      <button data-preset="15m">15 min</button>
+      <button data-preset="1h">1 h</button>
+      <button data-preset="3h">3 h</button>
+      <button data-preset="hoje" class="active">Hoje</button>
+      <button data-preset="tarde">15–18h</button>
+      <button data-preset="tudo">Tudo</button>
+    </span>
+    <label class="chk"><input type="checkbox" id="chkAnomaly"> só momentos de problema</label>
+    <label class="chk"><input type="checkbox" id="chkLive" checked> ao vivo</label>
+    <span class="muted" id="rangeInfo"></span>
+    <details class="adv" id="advFilters">
+      <summary>filtros avançados</summary>
+      <div class="body">
+        <label>de <input type="datetime-local" id="inpFrom"></label>
+        <label>até <input type="datetime-local" id="inpTo"></label>
+        <button class="plain" id="btnApply">Aplicar período</button>
+        <label class="chk"><input type="checkbox" id="chkProv"> mostrar salto do provedor no gráfico</label>
+        <label class="chk"><input type="checkbox" id="chkLog"> escala log</label>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===== GRÁFICO PRINCIPAL ===== -->
+  <section class="card" data-tab="overview">
+    <h2>Como a conexão se comporta ao longo do dia</h2>
+    <p class="sub"><span class="swatch" style="background:#ff6b57;color:#ff6b57"></span><b>Tempo até o roteador</b> (dentro de casa) ·
+      <span class="swatch" style="background:#4da3ff;color:#4da3ff"></span><b>Tempo até a internet</b> (fora de casa) ·
+      tracejado = 25 ms. Se a linha vermelha sobe junto, o problema está dentro de casa. Passe o mouse para detalhes.</p>
+    <div class="chartwrap">
+      <canvas class="chart" id="chLatency"></canvas>
+      <div class="tooltip" id="tipLatency"></div>
+    </div>
+  </section>
+
+  <!-- ===== PROVAS + O QUE FAZER ===== -->
+  <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:18px" id="proofGrid" data-tab="overview">
+    <section class="card">
+      <h2>Por que sabemos disso</h2>
+      <p class="sub">As três evidências mais importantes, dos dados coletados.</p>
+      <div class="proofs" id="proofList"></div>
+    </section>
+    <section class="card">
+      <h2>O que fazer</h2>
+      <p class="sub">Na ordem que ajuda a confirmar e resolver.</p>
+      <ol class="steps" id="actionList"></ol>
+    </section>
+  </div>
+  <style>@media (max-width:860px){ #proofGrid{ grid-template-columns:1fr !important; } }</style>
+
+  <!-- ===== WIZARD DE CONFIGURACAO ===== -->
+  <details class="more" id="wizDetails" data-tab="config">
+    <summary>Configuração do roteador — assistente <span id="wizState" class="muted"></span></summary>
+    <div class="inner">
+      <p class="muted" style="margin-top:0">Para coletar dados do aparelho, informe a marca e (se ele tiver página web com senha) a credencial. A gravação fica <b>só neste PC</b> (arquivo protegido <code>0600</code>, fora do repositório) e a página nunca devolve a senha. Sem senha, o agente usa só UPnP/HTTP sem credencial. Para qualquer marca: o agente só <b>lê</b> — nenhuma configuração do roteador é alterada.</p>
+      <div id="wizDetected" class="sysbox" style="margin:0 0 12px">detectando rede atual…</div>
+      <div id="wizSecurity" class="sysbox" style="margin:0 0 12px">verificando credenciais salvas…</div>
+      <div class="wgrid">
+        <div class="wfield"><label>Marca / tipo do roteador</label><select id="wizBrand"></select></div>
+        <div class="wfield"><label>IP do roteador (vazio = automático)</label><input id="wizGateway" placeholder="ex.: 192.168.1.1"></div>
+        <div class="wfield"><label>Provedor (detectado automaticamente — ajuste se precisar)</label><input id="wizProvider" placeholder="ex.: CRAVNET"></div>
+        <div class="wfield"><label>Modelo do roteador (detectado via UPnP quando possível)</label><input id="wizModel" placeholder="ex.: MR30G"></div>
+        <div class="wfield"><label>Usuário web</label><input id="wizUser" value="admin"></div>
+        <div class="wfield"><label>Senha da página web (vazio = manter a salva)</label><input id="wizPass" type="password" autocomplete="new-password" placeholder="••••••••"></div>
+        <div class="wfield"><label>Comunidade SNMP (só se você habilitou SNMP no roteador)</label><input id="wizCommunity" type="password" placeholder="vazio = manter"></div>
+        <div class="wfield"><label>Frequência da sondagem ao roteador</label><select id="wizInterval"><option value="60">a cada 1 min</option><option value="300" selected>a cada 5 min</option><option value="900">a cada 15 min</option></select></div>
+      </div>
+      <div class="wchecks">
+        <label class="chk"><input type="checkbox" id="wizUpnp" checked> UPnP (modelo/WAN/uptime)</label>
+        <label class="chk"><input type="checkbox" id="wizWeb" checked> Login web somente-leitura (log/clientes)</label>
+        <label class="chk"><input type="checkbox" id="wizSnmp"> SNMP somente-leitura</label>
+        <label class="chk"><input type="checkbox" id="wizClearPass"> remover senha salva</label>
+      </div>
+      <div id="wizHint" class="muted" style="white-space:pre-line;margin:10px 0 0"></div>
+      <div class="wbtns">
+        <button class="plain" id="btnWizTest">Testar conexão</button>
+        <button class="plain" id="btnWizSave" style="background:linear-gradient(180deg,#2b6cb0,#1d4e89);color:#fff;border-color:#2b6cb0">Salvar configuração</button>
+        <span class="muted" id="wizResult"></span>
+      </div>
+    </div>
+  </details>
+
+  <!-- ===== ROTEADOR ===== -->
+  <section class="card" data-tab="router">
+    <h2>Dados do roteador</h2>
+    <p class="sub">Direto do aparelho (sem senha): modelo, tempo ligado, IP na internet e tráfego total. Coletado a cada ~5 min pelo agente.</p>
+    <div id="routerBody"><p class="muted">Consultando o roteador…</p></div>
+  </section>
+
+  <!-- ===== DETALHES (recolhidos por padrão) ===== -->
+  <details class="more" id="wifiDetails" data-tab="router">
+    <summary>Detalhe do Wi-Fi (sinal e retransmissões)</summary>
+    <div class="inner">
+      <p class="muted" style="margin-top:0">Roxo = força do sinal (quanto mais perto de −40 dBm, melhor). Barras laranja = pacotes que precisaram ser reenviados — acima de 30% já atrapalha; acima de 100% a conexão entra em colapso.</p>
+      <div class="chartwrap">
+        <canvas class="chart small" id="chWifi"></canvas>
+        <div class="tooltip" id="tipWifi"></div>
+      </div>
+    </div>
+  </details>
+
+  <details class="more" data-tab="router">
+    <summary>Todos os problemas identificados</summary>
+    <div class="inner" id="allFindings"></div>
+  </details>
+
+  <details class="more" data-tab="overview">
+    <summary>Tabelas de dados</summary>
+    <div class="inner">
+      <h3 style="font-size:13px;margin:4px 0 8px;color:#9db9d9">Resumo por hora</h3>
+      <div class="tablewrap"><table id="hourTable"></table></div>
+      <p class="muted" id="hourNote"></p>
+      <h3 style="font-size:13px;margin:14px 0 8px;color:#9db9d9">Amostras recentes</h3>
+      <div class="tablewrap"><table id="recentTable"></table></div>
+    </div>
+  </details>
+
+  <section class="card" data-tab="logs" id="logsCard">
+    <h2>Logs</h2>
+    <p class="sub">Todas as origens em um lugar só — agente, log interno do roteador e syslog UDP. Filtre por origem, nível e texto; atualiza sozinho.</p>
+    <div class="logfilters">
+      <label>Origem
+        <select id="logSource">
+          <option value="all">Todas as origens</option>
+          <option value="agent">Agente netmonitor</option>
+          <option value="router">Roteador — log interno (web)</option>
+          <option value="syslog">Roteador — syslog UDP</option>
+        </select>
+      </label>
+      <label>Nível
+        <select id="logLevel">
+          <option value="all">Todos os níveis</option>
+          <option>INFO</option><option>WARNING</option><option>ERROR</option><option>EXCEPTION</option><option>ANOMALIA</option>
+        </select>
+      </label>
+      <label>Buscar no texto <input id="logSearch" type="text" placeholder="ex.: dhcps, WAN, desconectou…"></label>
+      <label>Mostrar por origem
+        <select id="logLimit"><option>50</option><option selected>100</option><option>200</option><option>500</option></select>
+      </label>
+      <label class="chk" style="flex-direction:row;align-items:center"><input type="checkbox" id="logLive" checked> atualizar sozinho</label>
+      <span class="muted" id="logCount"></span>
+    </div>
+    <div class="tablewrap"><table id="logTable"></table></div>
+  </section>
+
+  <details class="more" data-tab="logs">
+    <summary>Snapshots (evidências completas)</summary>
+    <div class="inner">
+      <ul class="snap" id="snapList" style="margin:0;padding-left:18px"></ul>
+    </div>
+  </details>
+
+  <!-- ===== AJUDA ===== -->
+  <section class="card helpsec" data-tab="help">
+    <h2>Ajuda — como tirar o máximo do NetLens</h2>
+    <p class="sub">O NetLens mede sua conexão por trechos (computador → roteador → provedor → internet), guarda evidências dos momentos ruins e aponta <b>onde</b> está o gargalo — para você corrigir o que é local e, se for o provedor, abrir o chamado já com provas.</p>
+
+    <h3>1 · Visão geral: leia em 10 segundos</h3>
+    <ul>
+      <li><b>Título grande</b> = veredito em linguagem simples (onde está o problema).</li>
+      <li><b>Diagrama de 3 caixas</b> = cada trecho com seu tempo de resposta: <b style="color:#3ddc97">verde</b> ok, <b style="color:#ffb84d">amarelo</b> lento, <b style="color:#ff8a75">vermelho com selo “PROBLEMA AQUI”</b> = gargalo atual.</li>
+      <li><b>Cards “Agora”</b> = resposta do roteador, força do sinal e velocidade de download da última medição.</li>
+      <li><b>Gráfico</b>: linha vermelha = até o roteador (dentro de casa); linha azul = até a internet. A tracejada é o limiar de 25 ms. Se a vermelha sobe junto, o problema é local. Passe o mouse para ver os valores de cada medição.</li>
+      <li><b>Por que sabemos disso / O que fazer</b> = as 3 provas principais e os próximos passos, em ordem.</li>
+      <li>Use os filtros de período (15 min, 1 h, hoje, 15–18h…) e “só momentos de problema” para focar no horário da lentidão. O modo <i>ao vivo</i> atualiza a cada 5 s.</li>
+    </ul>
+
+    <h3>2 · Roteador: os dados do próprio aparelho</h3>
+    <ul>
+      <li><b>Tempo ligado</b>: se zerar/reiniciar sozinho nos horários ruins, o aparelho está caindo — os reinícios também viram achado automático.</li>
+      <li><b>IP na internet (WAN)</b>: se começa com <code>100.6…–100.127…</code>, você está atrás de <b>CGNAT</b> (IP compartilhado do provedor).</li>
+      <li><b>Tráfego total</b>: quanto o roteador já enviou/recebeu e a taxa dos últimos ~5 min (um upload local alto pode saturar a conexão).</li>
+      <li><b>Log interno</b>: eventos do próprio roteador (DHCP, WAN, sistema) — correlacione os horários com os picos do gráfico.</li>
+      <li><b>Dispositivos na rede</b>: quem está conectado agora (DHCP/Wi-Fi) — útil para achar um device comendo a banda às 16h.</li>
+    </ul>
+
+    <h3>3 · Logs: como filtrar</h3>
+    <ul>
+      <li><b>Origem</b>: junte tudo ou separe <i>Agente</i> (medições e anomalias), <i>Roteador — log interno</i> (eventos do aparelho via web) e <i>Roteador — syslog UDP</i> (se você ativou o envio de syslog no roteador).</li>
+      <li><b>Nível</b>: <code>INFO</code> normal, <code>WARNING</code> atenção, <code>ERROR/EXCEPTION</code> problema no aparelho, <code>ANOMALIA</code> medição ruim detectada pelo agente.</li>
+      <li><b>Buscar no texto</b>: tente termos como <code>dhcps</code>, <code>WAN</code>, <code>192.168</code>, um MAC ou o nome de um dispositivo.</li>
+    </ul>
+
+    <h3>4 · Configuração (assistente): passo a passo</h3>
+    <ol>
+      <li>Abra a aba <b>Configuração</b> — rede atual, provedor sugerido, modelo detectado e MACs já vêm preenchidos pelo NetLens; ajuste o que discordar (provedor e modelo entram no relatório).</li>
+      <li>Escolha a <b>marca</b>: Mercusys/TP-Link usam login web; qualquer marca com UPnP ligado já entrega modelo/WAN/uptime sem senha; SNMP só se você habilitar no roteador e informar a comunidade.</li>
+      <li>Se o modelo tiver <i>Local Management</i> (ex.: Mercusys em <code>Advanced → System → Administration</code>), cadastre o <b>MAC permanente deste PC</b> exibido na tela como <i>Specified Device</i> — só este PC poderá administrar.</li>
+      <li>Informe a <b>senha da página web</b> uma vez (campo Senha). Fica salva <b>criptografada (AES-GCM)</b> em arquivo local <code>0600</code> — nunca é exibida de volta, registrada em log ou enviada a terceiros. Marque “remover senha salva” para apagar.</li>
+      <li>Clique em <b>Testar conexão</b> para ver na hora o que foi alcançado (UPnP/HTTP/login web/SNMP) e <b>Salvar</b> para persistir. O agente usa a configuração salva a cada sondagem (~5 min).</li>
+      <li>Mantenha o <b>Gerenciamento Remoto</b> do roteador <b>desligado</b> — ele expõe a administração à internet inteira; nada disso é necessário.</li>
+    </ol>
+
+    <h3>5 · Antes de abrir chamado no provedor</h3>
+    <ol>
+      <li>Deixe o NetLens rodando por <b>2–3 dias cobrindo o horário do problema</b> (sem reiniciar os aparelhos antes — reiniciar apaga a evidência do horário ruim).</li>
+      <li>Faça o <b>teste decisivo</b>: cabo de rede entre PC e roteador nesse horário. Cabo bom + Wi-Fi ruim = problema local confirmado.</li>
+      <li>Abra <code>reports/report.html</code> (o veredito compara o horário problema com o resto do dia, por trecho) e baixe <code>reports/report.md</code> — ele já traz um texto pronto para o suporte com os números.</li>
+      <li>Anexe também a pasta <code>snapshots/</code> do horário (MTR/traceroute, log do roteador, throughput, journal). Revise antes: os arquivos contêm IPs/MACs da sua rede.</li>
+    </ol>
+
+    <h3>6 · Sintoma → trecho provável → ação</h3>
+    <div class="tablewrap"><table class="helptable">
+      <tr><th>Sintoma nos gráficos</th><th>Trecho provável</th><th>O que fazer</th></tr>
+      <tr><td>Tempo até o roteador alto (vermelho sobe junto)</td><td>Wi-Fi/LAN (dentro de casa)</td><td>Cabo p/ confirmar; aproximar AP; 20 MHz/canal menos ocupado</td></tr>
+      <tr><td>Roteador rápido, internet lenta (azul sobe sozinha)</td><td>Provedor/CGNAT/backhaul</td><td>Exportar relatório + snapshots e abrir chamado com evidências</td></tr>
+      <tr><td>Ping ok, download desaba</td><td>Saturação (upload local ou link/CGNAT)</td><td>Ver tráfego TX e dispositivos; se local ok, provedor</td></tr>
+      <tr><td>Sites demoram mas ping é bom</td><td>DNS (compare DNS do roteador × público nos detalhes)</td><td>Testar DNS público no sistema/roteador</td></tr>
+      <tr><td>Quedas/reconexões no mesmo horário</td><td>Interferência diária ou roteador reiniciando</td><td>Correlação com log do roteador e retries/sinal no gráfico de Wi-Fi</td></tr>
+    </table></div>
+
+    <h3>7 · Glossário rápido</h3>
+    <ul>
+      <li><b>Ping / tempo de resposta</b>: quanto tempo o sinal leva para ir e voltar. Até o roteador deveria ser &lt;10 ms.</li>
+      <li><b>Gateway</b>: o roteador da sua casa (primeira parada do sinal).</li>
+      <li><b>CGNAT</b>: provedor compartilhando um IP público entre clientes — pode congestionar no horário de pico.</li>
+      <li><b>Retries (reenvios)</b>: pacotes Wi-Fi reenviados por erro. Acima de ~30% já atrapalha; acima de 100% a conexão entra em colapso.</li>
+      <li><b>dBm</b>: força do sinal Wi-Fi (mais perto de −40 é melhor; −75 ou pior é fraco).</li>
+      <li><b>Lease DHCP</b>: endereço IP emprestado pelo roteador a um dispositivo, com nome/MAC/tempo.</li>
+      <li><b>UPnP / SNMP / Syslog</b>: canais padrão com que um roteador expõe informações à rede local (leitura).</li>
+      <li><b>Snapshot</b>: pacote completo de evidências de um momento ruim (MTR, log, throughput…), salvo automaticamente.</li>
+    </ul>
+
+    <h3>8 · Segurança e privacidade</h3>
+    <ul>
+      <li>Tudo roda <b>localmente</b>: nenhuma nuvem, conta ou telemetria. Os dados ficam em <code>data/</code>, <code>logs/</code> e <code>snapshots/</code>.</li>
+      <li>As únicas saídas para a internet são as medições normais (ping/DNS/HTTP a alvos públicos) e — ao abrir a aba Configuração — consultas de detecção do provedor (Cloudflare trace, ipapi e PTR reverso): só o seu IP público fica visível a esses serviços.</li>
+      <li>Senhas: <b>criptografadas em repouso (AES-GCM)</b>, chave local separada, arquivos <code>0600</code> e fora do Git. A página nunca devolve o valor salvo.</li>
+      <li>O agente <b>só lê</b> o roteador (UPnP de leitura, páginas de status/log): nenhuma configuração é alterada.</li>
+    </ul>
+  </section>
+
+  <details class="faqitem" data-tab="help">
+    <summary>“Medições paradas há X min” — travou?</summary>
+    <p>Quase sempre é um <b>snapshot de anomalia em andamento</b>: nos momentos ruins o agente pausa as medições por 1–3 min para capturar MTR, log do roteador e testes de velocidade completos. Volta sozinho — e o selo muda para verde quando retoma. Se o PC suspender/desligar, também pausa e retoma no retorno.</p>
+  </details>
+  <details class="faqitem" data-tab="help">
+    <summary>“Login web recusado / cooldown” — o que faço?</summary>
+    <p>Senha errada ou trocada no roteador. Corrija o campo Senha na aba Configuração e salve; o agente aguarda um cooldown anti-bloqueio antes de tentar de novo (para não parecer ataque nem travar o login). Ele nunca tenta senhas padrão/adivinhadas.</p>
+  </details>
+  <details class="faqitem" data-tab="help">
+    <summary>“Roteador não respondeu (UPnP/SNMP)” — e agora?</summary>
+    <p>É comum ONT de provedor vir com a gerência bloqueada na LAN. As medições de rede continuam normais; para ler log interno/sinal óptico, peça a liberação ou os dados ao provedor — o agente passa a coletar assim que responder.</p>
+  </details>
+  <details class="faqitem" data-tab="help">
+    <summary>Minha marca de roteador não está na lista. E aí?</summary>
+    <p>Use <b>Automático</b> ou <b>Genérico (UPnP)</b>: modelo, IP da WAN, uptime e tráfego vêm do UPnP sem senha. Com SNMP somente-leitura habilitado no aparelho, escolha <b>Genérico (SNMP)</b> e informe a comunidade. Cliente web com login hoje cobre a família Mercusys/TP-Link (SU/GDPR); outras marcas podem ser adicionadas como adaptadores.</p>
+  </details>
+  <details class="faqitem" data-tab="help">
+    <summary>Como removo a senha salva?</summary>
+    <p>Na aba Configuração, marque <b>“remover senha salva”</b> e salve. Se você usou o arquivo legado <code>~/.config/netmonitor/router-password</code>, apague-o também (<code>rm ~/.config/netmonitor/router-password</code>) — o status no topo do assistente mostra qual fonte está ativa.</p>
+  </details>
+  <details class="faqitem" data-tab="help">
+    <summary>O NetLens altera alguma configuração do roteador?</summary>
+    <p>Não. Todas as integrações são de leitura (UPnP de consulta, páginas de status/log, SNMP somente-leitura, syslog recebido). Quem habilita os canais é você, no painel do roteador.</p>
+  </details>
+
+  <p class="muted">“Tempo de resposta” (ping) = quanto tempo o sinal leva para ir e voltar. Dentro de casa deveria ser menos de 10 ms. Os números completos ficam em <code>reports/report.html</code> e nos arquivos em <code>data/</code>.</p>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, nd=0) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(nd);
+const state = { preset: "hoje", from: null, to: null, records: [], stats: null, latest: null, findings: null, hoverLat: -1, hoverWifi: -1 };
+
+function localInputValue(d) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function computeRange() {
+  const now = new Date();
+  let from = null, to = now;
+  if (state.preset === "15m") from = new Date(now - 15*60000);
+  else if (state.preset === "1h") from = new Date(now - 3600000);
+  else if (state.preset === "3h") from = new Date(now - 3*3600000);
+  else if (state.preset === "hoje") from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  else if (state.preset === "tarde") {
+    const base = new Date(now); base.setHours(15,0,0,0);
+    if (now < base) base.setDate(base.getDate() - 1);
+    from = base; to = new Date(base); to.setHours(18,0,0,0);
+  } else if (state.preset === "custom") { from = state.from; to = state.to; }
+  return { from, to };
+}
+function qs() {
+  const { from, to } = computeRange();
+  const p = new URLSearchParams();
+  if (from) p.set("from", from.toISOString());
+  if (to) p.set("to", to.toISOString());
+  if ($("chkAnomaly").checked) p.set("anomaly_only", "1");
+  return p.toString();
+}
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(url + " -> " + r.status);
+  return r.json();
+}
+
+/* ---------- linguagem simples: veredito -> frase ---------- */
+function plainVerdict(title) {
+  const t = title || "";
+  if (t.includes("LOCAL"))
+    return { headline: "O problema está entre o computador e o roteador (Wi-Fi)",
+      explain: "A internet fica lenta porque a conexão sem fio dentro de casa degrada todo dia por volta das 16h — o sinal chega fraco ao roteador e quase todo pacote precisa ser reenviado. Depois do roteador, o caminho responde bem. É por isso que “reiniciar tudo” alivia por algumas horas: força uma reconexão, mas não corrige a causa.",
+      heroClass: "bad" };
+  if (t.includes("ALÉM DO ROTEADOR"))
+    return { headline: "O problema está além do roteador — provável lentidão do provedor",
+      explain: "O computador conversa rápido com o roteador, mas a resposta piora na rede do provedor. As evidências abaixo mostram em qual trecho a lentidão nasce e já estão prontas para enviar ao suporte.",
+      heroClass: "ok" };
+  if (t.includes("DOIS"))
+    return { headline: "Há lentidão dos dois lados: dentro de casa e no provedor",
+      explain: "O trecho sem fio já está ruim por si só, e mesmo assim a resposta piora depois do roteador. Corrija primeiro o Wi-Fi/cabo: só com o computador falando rápido com o roteador a parte do provedor fica comprovável.",
+      heroClass: "bad" };
+  if (t.includes("PRELIMINAR") || t.includes("colet"))
+    return { headline: "Ainda coletando para confirmar onde está o problema",
+      explain: "O agente já está medindo cada trecho a cada poucos segundos. Deixe rodar até completar mais tardes (principalmente 15–18h) para o veredito ficar conclusivo — os números abaixo atualizam sozinhos.",
+      heroClass: "ok" };
+  return { headline: "Nenhum padrão claro de lentidão até aqui",
+    explain: "Nenhum trecho apresentou lentidão consistente nas coletas. Continue deixando o agente rodar por mais dias; ele guarda automaticamente as evidências dos momentos ruins.",
+    heroClass: "ok" };
+}
+function segStatus(v, warn, bad) {
+  if (v === null || v === undefined) return { cls: "", label: "sem dados ainda" };
+  if (v > bad) return { cls: "bad", label: "problema aqui" };
+  if (v > warn) return { cls: "warn", label: "lento" };
+  return { cls: "ok", label: "funcionando bem" };
+}
+function setSeg(id, valueTxt, st, note) {
+  $(id).className = "seg " + st.cls;
+  $(id + "Val").innerHTML = valueTxt;
+  $(id + "Status").textContent = st.label;
+  $(id + "Note").textContent = note || "";
+}
+
+/* ---------- hero + agora + provas ---------- */
+function renderHero(stats, latest) {
+  const o = stats ? stats.overall : null;
+  const v = state.findings ? state.findings.verdict : null;
+  const pv = plainVerdict(v ? v.title : "");
+  $("heroTitle").textContent = pv.headline;
+  $("heroExplain").textContent = pv.explain;
+  $("heroCard").className = "hero " + pv.heroClass;
+  const gwP95 = o ? o.gateway_ms.p95 : null;
+  const beyP95 = o ? o.beyond_gw_ms.p95 : null;
+  const provP95 = o ? o.provhop_ms.p95 : null;
+  const extP95 = o ? o.ext_ms.p95 : null;
+  const s1 = segStatus(gwP95, 10, 25);
+  let s2 = segStatus(beyP95, 50, 100);
+  let s2note = "tempo extra depois do roteador";
+  if (s1.cls === "bad" && beyP95 !== null && beyP95 <= 100) {
+    s2 = { cls: "warn", label: "não conclusivo" };
+    s2note = "difícil avaliar enquanto o trecho 1 está ruim";
+  }
+  const s3 = segStatus(extP95, 100, 200);
+  setSeg("seg1", gwP95 == null ? "—" : `${fmt(gwP95)} <small>ms</small>`, s1,
+    `tempo até o roteador · normal: menos de 10 ms`);
+  setSeg("seg2", beyP95 == null ? "—" : `${fmt(beyP95)} <small>ms</small>`, s2,
+    (provP95 != null ? `1º salto da CRAVNET: ${fmt(provP95)} ms · ` : "") + s2note);
+  setSeg("seg3", extP95 == null ? "—" : `${fmt(extP95)} <small>ms</small>`, s3,
+    "tempo total até a internet (inclui os trechos 1 e 2)");
+  const next = $("heroNext");
+  if (s1.cls === "bad") {
+    next.style.display = "block";
+    next.innerHTML = "<b>Próximo passo para confirmar:</b> usar um cabo de rede entre o computador e o roteador entre 15:30 e 17:30. Se pelo cabo a internet ficar boa nesse horário, o problema é o Wi-Fi — e o cabo (ou aproximar o roteador) resolve.";
+  } else if (s3.cls === "bad" && s1.cls === "ok") {
+    next.style.display = "block";
+    next.innerHTML = "<b>Próximo passo:</b> enviar o relatório em <code>reports/report.md</code> e a pasta <code>snapshots/</code> do horário ao suporte da CRAVNET, pedindo verificação de congestionamento e dos níveis de sinal da fibra.";
+  } else {
+    next.style.display = "none";
+  }
+  // agora
+  const last = state.records.length ? state.records[state.records.length - 1] : null;
+  let lastDl = null;
+  for (let i = state.records.length - 1; i >= 0; i--) { if (state.records[i].dl != null) { lastDl = state.records[i].dl; break; } }
+  const card = (label, value, unit, hint, cls) =>
+    `<div class="nowcard ${cls}"><div class="label">${label}</div><div class="value">${value} <small>${unit}</small></div><div class="hint">${hint}</div></div>`;
+  const gwCls = last && last.gw_avg != null ? (last.gw_avg > 25 ? "bad" : last.gw_avg > 10 ? "warn" : "ok") : "";
+  const sigCls = last && last.signal != null ? (last.signal < -75 ? "bad" : last.signal < -68 ? "warn" : "ok") : "";
+  const dlCls = lastDl !== null ? (lastDl < 5 ? "bad" : lastDl < 30 ? "warn" : "ok") : "";
+  $("nowCards").innerHTML = [
+    card("Resposta do roteador agora", fmt(last ? last.gw_avg : null, 0), "ms", "normal: menos de 10 ms", gwCls),
+    card("Força do sinal do Wi-Fi agora", fmt(last ? last.signal : null), "dBm", "bom: acima de −65 dBm", sigCls),
+    card("Velocidade de download", fmt(lastDl, 1), "Mbps", "última medição automática", dlCls),
+  ].join("");
+  // status pill
+  const pill = $("statusPill");
+  if (latest) {
+    const age = latest.age_s;
+    pill.textContent = age <= 30 ? `coletando · nova medição há ${fmt(age)} s`
+      : age <= 180 ? `coletando (medição há ${fmt(Math.round(age/60))} min)` : `medições paradas há ${fmt(Math.round(age/60))} min`;
+    pill.className = "pill" + (age <= 30 ? "" : age <= 180 ? " warn" : " bad");
+  }
+}
+function renderProofsAndSteps() {
+  const f = state.findings ? state.findings.findings : [];
+  const top = f.filter(x => x.severity === "alta").slice(0, 3);
+  const use = top.length ? top : f.slice(0, 3);
+  $("proofList").innerHTML = use.map(x =>
+    `<div class="proof ${esc(x.severity)}"><span class="dot"></span><div><div class="t">${esc(x.title)}</div><div class="e">${esc(x.evidence)}</div></div></div>`).join("")
+    || '<p class="muted">Coletando evidências…</p>';
+  const steps = [];
+  const seen = new Set();
+  (f.filter(x => x.severity === "alta" || x.severity === "media")).forEach(x => {
+    const a = (x.action || "").split(/(?<=[.!])\s/)[0].trim();
+    if (a && !seen.has(a)) { seen.add(a); steps.push(a); }
+  });
+  const generic = ["Deixe o agente rodando por mais tardes (15–18h) sem reiniciar os aparelhos antes das 16h — é nesse horário que ele guarda as provas.",
+    "Compare o comportamento pelo cabo de rede: é o teste que separa Wi-Fi de provedor de forma definitiva."];
+  generic.forEach(g => { if (!seen.has(g) && steps.length < 5) steps.push(g); });
+  $("actionList").innerHTML = steps.slice(0, 5).map(s => `<li>${esc(s.replace(/\.$/, ""))}.</li>`).join("");
+  $("allFindings").innerHTML = f.map(x =>
+    `<div class="finding-row"><span class="sev ${esc(x.severity)}">${esc(x.severity)}</span> <b>${esc(x.title)}</b><br>${esc(x.evidence)}<br><span class="act"><b>Ação:</b> ${esc(x.action)}</span></div>`).join("")
+    || '<p class="muted">sem dados ainda</p>';
+}
+
+/* ---------- canvas helpers ---------- */
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (r.width === 0) return null;
+  cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr);
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w: r.width, h: r.height };
+}
+function fmtTime(ms) { const d = new Date(ms), p = n => String(n).padStart(2, "0"); return `${p(d.getHours())}:${p(d.getMinutes())}`; }
+function fmtDayTime(ms) { const d = new Date(ms), p = n => String(n).padStart(2, "0"); return `${d.getDate()}/${d.getMonth()+1} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function axes(ctx, W, H, m, t0, t1, yTicks) {
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.strokeStyle = "#22365a"; ctx.fillStyle = "#8fa6bd"; ctx.lineWidth = 1;
+  const multiDay = (t1 - t0) > 36 * 3600000;
+  for (let i = 0; i <= 5; i++) {
+    const t = t0 + (t1 - t0) * i / 5, x = m.l + (W - m.l - m.r) * i / 5;
+    ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, H - m.b); ctx.stroke();
+    ctx.textAlign = "center"; ctx.fillText(multiDay ? fmtDayTime(t) : fmtTime(t), x, H - m.b + 15);
+  }
+  yTicks.forEach(([yPx, label]) => {
+    ctx.beginPath(); ctx.moveTo(m.l, yPx); ctx.lineTo(W - m.r, yPx); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(label, m.l - 6, yPx + 4);
+  });
+}
+function plotLine(ctx, pts, xOf, yOf, color, width) {
+  ctx.strokeStyle = color; ctx.lineWidth = width || 2; ctx.lineJoin = "round";
+  ctx.shadowColor = color; ctx.shadowBlur = 6; ctx.beginPath();
+  let pen = false;
+  pts.forEach(p => {
+    if (p.v === null || p.v === undefined) { pen = false; return; }
+    const x = xOf(p.t), y = yOf(p.v);
+    if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+  });
+  ctx.stroke(); ctx.shadowBlur = 0;
+}
+function emptyMsg(ctx, W) { ctx.font = "14px system-ui"; ctx.fillStyle = "#8fa6bd"; ctx.fillText("Sem dados neste filtro.", 16, 36); }
+
+function drawLatency() {
+  const cv = $("chLatency"), f = fit(cv);
+  if (!f) return;
+  const { ctx, w: W, h: H } = f;
+  const recs = state.records, log = $("chkLog") ? $("chkLog").checked : false;
+  const m = { l: 52, r: 14, t: 14, b: 28 };
+  if (!recs.length) { emptyMsg(ctx, W); return; }
+  const T = recs.map(r => new Date(r.ts).getTime());
+  let t0 = T[0], t1 = T[T.length - 1]; if (t1 - t0 < 300000) { t0 -= 150000; t1 += 150000; }
+  const series = [{ key: "gw_avg", color: "#ff6b57" }, { key: "ext_avg", color: "#4da3ff" }];
+  if ($("chkProv") && $("chkProv").checked) series.push({ key: "provhop_avg", color: "#34d399" });
+  let vmax = 10;
+  series.forEach(s => recs.forEach(r => { if (r[s.key] != null) vmax = Math.max(vmax, r[s.key]); }));
+  const tr = v => log ? Math.log10(Math.max(v, 0) + 1) : v;
+  const inv = y => log ? Math.pow(10, y) - 1 : y;
+  const ymaxT = tr(Math.max(vmax * 1.15, log ? 100 : 50)) || 1;
+  const yOf = v => m.t + (H - m.t - m.b) * (1 - tr(v) / ymaxT);
+  const xOf = t => m.l + (W - m.l - m.r) * (t - t0) / (t1 - t0);
+  const ticks = [];
+  for (let i = 0; i <= 4; i++) ticks.push([m.t + (H - m.t - m.b) * (1 - i / 4), fmt(inv(ymaxT * i / 4)) + " ms"]);
+  axes(ctx, W, H, m, t0, t1, ticks);
+  const y25 = yOf(25);
+  if (y25 > m.t && y25 < H - m.b) {
+    ctx.strokeStyle = "#ff8a75"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(m.l, y25); ctx.lineTo(W - m.r, y25); ctx.stroke(); ctx.setLineDash([]);
+  }
+  series.forEach(s => plotLine(ctx, recs.map(r => ({ t: new Date(r.ts).getTime(), v: r[s.key] })), xOf, yOf, s.color));
+  if (state.hoverLat >= 0 && state.hoverLat < recs.length) {
+    const x = xOf(new Date(recs[state.hoverLat].ts).getTime());
+    ctx.strokeStyle = "rgba(160,195,255,.45)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, H - m.b); ctx.stroke();
+  }
+  cv._plot = { m, t0, t1, W };
+}
+function drawWifi() {
+  const cv = $("chWifi");
+  if (!$("wifiDetails").open) return;
+  const f = fit(cv); if (!f) return;
+  const { ctx, w: W, h: H } = f;
+  const recs = state.records;
+  const m = { l: 52, r: 52, t: 14, b: 28 };
+  if (!recs.length) { emptyMsg(ctx, W); return; }
+  const T = recs.map(r => new Date(r.ts).getTime());
+  let t0 = T[0], t1 = T[T.length - 1]; if (t1 - t0 < 300000) { t0 -= 150000; t1 += 150000; }
+  const xOf = t => m.l + (W - m.l - m.r) * (t - t0) / (t1 - t0);
+  const sMin = -95, sMax = -40;
+  const ySig = v => m.t + (H - m.t - m.b) * (1 - (v - sMin) / (sMax - sMin));
+  let rmax = 120;
+  recs.forEach(r => { if (r.retry != null) rmax = Math.max(rmax, r.retry * 100 * 1.15); });
+  const yRet = v => H - m.b - (H - m.t - m.b) * (v / rmax);
+  const ticks = [];
+  for (let i = 0; i <= 4; i++) { const sv = sMin + (sMax - sMin) * i / 4; ticks.push([ySig(sv), fmt(sv)]); }
+  axes(ctx, W, H, m, t0, t1, ticks);
+  const step = Math.max(1, (W - m.l - m.r) / Math.max(recs.length, 1));
+  ctx.fillStyle = "rgba(255,150,50,.45)";
+  recs.forEach(r => {
+    if (r.retry == null) return;
+    const x = xOf(new Date(r.ts).getTime());
+    ctx.fillRect(x - step / 2, yRet(r.retry * 100), Math.max(1, step - 0.5), (H - m.b) - yRet(r.retry * 100));
+  });
+  ctx.fillStyle = "#ffb84d"; ctx.font = "11px system-ui"; ctx.textAlign = "left";
+  for (let i = 0; i <= 4; i++) { const rv = rmax * i / 4; ctx.fillText(fmt(rv) + "%", W - m.r + 6, yRet(rv) + 4); }
+  const y30 = yRet(30);
+  ctx.strokeStyle = "#ff8a75"; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(m.l, y30); ctx.lineTo(W - m.r, y30); ctx.stroke(); ctx.setLineDash([]);
+  plotLine(ctx, recs.map(r => ({ t: new Date(r.ts).getTime(), v: r.signal })), xOf, ySig, "#c9a7eb", 2);
+  if (state.hoverWifi >= 0 && state.hoverWifi < recs.length) {
+    const x = xOf(new Date(recs[state.hoverWifi].ts).getTime());
+    ctx.strokeStyle = "rgba(160,195,255,.45)"; ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, H - m.b); ctx.stroke();
+  }
+  cv._plot = { m, t0, t1, W };
+}
+function bindHover(canvasId, tipId, key) {
+  const cv = $(canvasId), tip = $(tipId);
+  cv.addEventListener("mousemove", ev => {
+    const p = cv._plot; if (!p || !state.records.length) return;
+    const rect = cv.getBoundingClientRect(), x = ev.clientX - rect.left;
+    const frac = (x - p.m.l) / (p.W - p.m.l - p.m.r);
+    if (frac < 0 || frac > 1) { tip.style.display = "none"; return; }
+    const idx = Math.round(frac * (state.records.length - 1));
+    state[key] = idx;
+    const r = state.records[idx];
+    tip.textContent = [r.ts_local || "",
+      `Tempo até o roteador: ${fmt(r.gw_avg, 1)} ms`,
+      `Tempo até a internet: ${fmt(r.ext_avg, 1)} ms`,
+      `Sinal do Wi-Fi: ${fmt(r.signal)} dBm · retries ${r.retry == null ? "—" : fmt(r.retry * 100, 0) + "%"}`,
+      r.flags && r.flags.length ? "Problema nesta medição: " + r.flags.join(", ") : ""].filter(Boolean).join("\n");
+    tip.style.display = "block";
+    tip.style.left = Math.min(x + 14, rect.width - 250) + "px";
+    tip.style.top = "10px";
+    if (key === "hoverLat") drawLatency(); else drawWifi();
+  });
+  cv.addEventListener("mouseleave", () => { tip.style.display = "none"; state[key] = -1; if (key === "hoverLat") drawLatency(); else drawWifi(); });
+}
+
+/* ---------- tabelas (recolhidas) ---------- */
+function renderHours(stats) {
+  let rows = "<tr><th>Hora</th><th>Medições</th><th>Até o roteador (p95)</th><th>Até a internet (p95)</th><th>Sinal méd.</th><th>Reenvios méd.</th><th>Velocidade de envio do Wi-Fi</th><th>Download méd.</th></tr>";
+  let any = false;
+  if (stats) for (let h = 0; h < 24; h++) {
+    const s = stats.hours[String(h)];
+    if (!s || !s.n_samples) continue;
+    any = true;
+    rows += `<tr><td><b>${String(h).padStart(2, "0")}h</b></td><td>${s.n_samples}</td><td>${fmt(s.gateway_ms.p95)} ms</td><td>${fmt(s.ext_ms.p95)} ms</td><td>${fmt(s.signal_dbm.mean)} dBm</td><td>${s.retry_ratio.mean == null ? "—" : fmt(s.retry_ratio.mean * 100, 0) + "%"}</td><td>${fmt(s.tx_bitrate.p50)} Mbps</td><td>${fmt(s.dl_mbps.mean, 1)} Mbps</td></tr>`;
+  }
+  $("hourTable").innerHTML = rows + (any ? "" : '<tr><td colspan="8">sem dados neste filtro</td></tr>');
+  $("hourNote").textContent = stats && stats.n ? `Período: ${stats.first} → ${stats.last}` : "";
+}
+function renderRecent() {
+  let rows = "<tr><th>Hora</th><th>Até o roteador</th><th>Até a internet</th><th>Sinal</th><th>Reenvios</th><th>Download/Upload</th><th>Problemas</th></tr>";
+  const recs = state.records.slice(-25).reverse();
+  recs.forEach(r => {
+    rows += `<tr><td>${esc((r.ts_local || "").slice(11))}</td><td>${fmt(r.gw_avg, 1)} ms</td><td>${fmt(r.ext_avg, 1)} ms</td><td>${fmt(r.signal)} dBm</td><td>${r.retry == null ? "—" : fmt(r.retry * 100, 0) + "%"}</td><td>${fmt(r.dl, 1)} / ${fmt(r.ul, 1)} Mbps</td><td class="flags">${esc((r.flags || []).join(", "))}</td></tr>`;
+  });
+  $("recentTable").innerHTML = rows + (recs.length ? "" : '<tr><td colspan="7">sem dados</td></tr>');
+}
+function fmtBytes(n) {
+  if (n === null || n === undefined) return "—";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let v = Number(n), i = 0;
+  while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+function fmtUptime(s) {
+  if (s === null || s === undefined) return "—";
+  s = Math.floor(Number(s));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}min` : `${m}min`;
+}
+function renderRouter(data, syslog) {
+  const body = $("routerBody");
+  const r = data ? data.router : null;
+  if (!r) { body.innerHTML = '<p class="muted">O agente ainda não sondou o roteador nesta sessão (a primeira sonda ocorre no primeiro ciclo lento).</p>'; return; }
+  const u = r.upnp || {}, sn = r.snmp || {}, h = r.http || {}, web = r.web || {};
+  const ok = !!(h.status || u.found || sn.sysDescr);
+  const item = (l, v, s, cls) => `<div class="ritem ${cls || ""}"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="s">${esc(s || "")}</div></div>`;
+  const gw = r.gateway_ip || "—";
+  const model = u.friendlyName || u.modelName || r.vendor || "não identificado";
+  const uptime = u.uptime_s !== undefined ? u.uptime_s : sn.uptime_s;
+  const extIp = u.external_ip || "—";
+  const clic = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(extIp);
+  const statusTxt = u.connection_status_nonstandard
+    ? "firmware não informa"
+    : (u.connection_status || "—");
+  let html = "";
+  if (!ok) {
+    html += `<p class="rerr">Não foi possível ler este roteador (${esc(gw)}) nesta coleta: página web, UPnP e SNMP não responderam. `
+      + `É comum o provedor bloquear a gerência do aparelho. O agente tenta de novo a cada ~5 min; `
+      + `para ver log interno e sinal da fibra é preciso a senha de administrador ou liberação pelo suporte.</p>`;
+  }
+  html += '<div class="rgrid">' + [
+    item("Roteador", model, `${gw}${r.mac ? " · " + r.mac : ""}${r.vendor ? " · " + r.vendor : ""}`, ok ? "ok" : "bad"),
+    item("Tempo ligado", fmtUptime(uptime), uptime == null ? "sem informação" : "se zerar, o aparelho reiniciou", ""),
+    item("IP na internet (provedor)", extIp, clic ? "IP compartilhado (CGNAT do provedor)" : "IP da sua conexão no provedor", ""),
+    item("Status da conexão", statusTxt, u.last_connection_error ? "último erro: " + u.last_connection_error : "", u.connection_status_nonstandard ? "bad" : "ok"),
+    item("Tráfego total na internet", `↓ ${fmtBytes(u.total_bytes_received)} · ↑ ${fmtBytes(u.total_bytes_sent)}`,
+      (u.rx_mbps_since_prev != null || u.tx_mbps_since_prev != null)
+        ? `nos últimos ~5 min: ↓ ${fmt(u.rx_mbps_since_prev, 1)} Mbps · ↑ ${fmt(u.tx_mbps_since_prev, 1)} Mbps`
+        : "desde que o roteador ligou", ""),
+    item("Página de administração", h.status ? `HTTP ${h.status}` : "sem resposta",
+      h.status ? (h.title || h.server || "respondeu") : (h.error || ""), h.status ? "ok" : "bad"),
+    item("Acesso web (login concedido)", web.authenticated ? "autenticado" : (web.skipped ? "sem senha configurada" : "sem acesso"),
+      web.error || (web.authenticated ? "somente leitura (log/clientes)" : ""), web.authenticated ? "ok" : ""),
+    item("Log interno do roteador", web.sys_log_count != null ? `${web.sys_log_count} eventos` : "—",
+      (web.sys_log && web.sys_log.length) ? String(web.sys_log[web.sys_log.length - 1].msg).slice(0, 90) : (web.sys_log_error || ""), ""),
+    item("Dispositivos na rede", (web.clients && web.clients.length) ? `${web.clients.length} clientes Wi-Fi` : ((web.dhcp_clients && web.dhcp_clients.length) ? `${web.dhcp_clients.length} leases DHCP` : "—"),
+      ((web.clients && web.clients.length) ? web.clients : (web.dhcp_clients || [])).slice(0, 4).map(c => c.name || c.hostName || c.mac).filter(Boolean).join(", "), ""),
+  ].join("") + "</div>";
+  if (sn.sysDescr) html += `<p class="muted" style="margin-top:8px">SNMP: ${esc(String(sn.sysDescr).slice(0, 160))}</p>`;
+  const ifs = sn.interfaces || [];
+  if (ifs.length) {
+    html += '<div class="tablewrap" style="margin-top:10px"><table><tr><th>Interface do roteador</th><th>Status</th><th>Erros (entrada/saída)</th><th>Tráfego</th></tr>'
+      + ifs.map(i => `<tr><td>${esc(i.descr || ("idx " + i.idx))}</td><td>${i.oper === 1 ? "ativa" : "parada (" + esc(i.oper ?? "?") + ")"}</td><td>${esc(i.in_errors ?? "?")}/${esc(i.out_errors ?? "?")}${i.in_errors_delta != null ? ` (+${i.in_errors_delta}/+${i.out_errors_delta} desde a última coleta)` : ""}</td><td>${i.in_mbps != null ? fmt(i.in_mbps, 1) + " / " + fmt(i.out_mbps, 1) + " Mbps" : "—"}</td></tr>`).join("")
+      + "</table></div>";
+  }
+  if (web.sys_log && web.sys_log.length) {
+    html += '<div class="tablewrap" style="margin-top:10px"><table><tr><th>Log interno do roteador — eventos recentes</th></tr>'
+      + web.sys_log.slice(-10).map(e => `<tr><td style="text-align:left;white-space:normal"><b>${esc(e.level)}</b> ${esc(e.when)} — ${esc(e.msg)}</td></tr>`).join("")
+      + "</table></div>";
+  }
+  html += `<p class="muted">Última sonda: ${esc(data.sampled_at || r.probed_at || "—")} · via ${esc(gw)}</p>`;
+  if (syslog) {
+    const lastLine = (syslog.lines && syslog.lines.length) ? syslog.lines[syslog.lines.length - 1] : null;
+    html += `<p class="sysbox"><b>Syslog do roteador</b> (canal concedido: o roteador envia, nós só escutamos, porta UDP ${esc(syslog.port)}): `
+      + (syslog.listening
+          ? `<b>${syslog.count}</b> mensagem(ns) recebida(s)${syslog.last_at ? " · última em " + esc(syslog.last_at) : ""}`
+          : `coletor parado${syslog.error ? " (" + esc(syslog.error) + ")" : ""}`)
+      + (syslog.count === 0
+          ? `<br>Para ativar: no painel do roteador, ligue <b>Syslog</b> e aponte para o IP deste computador na sua rede, porta <b>${esc(syslog.port)}/UDP</b>.`
+          : "")
+      + (lastLine ? `<br>Última: <code>${esc(lastLine.received_at)} ${esc(lastLine.from)} ${esc(lastLine.message)}</code>` : "")
+      + `</p>`;
+  }
+  body.innerHTML = html;
+}
+async function refreshRouter() {
+  try {
+    const [rdata, sdata] = await Promise.all([
+      getJSON("/api/router"),
+      getJSON("/api/routerlog?lines=20").catch(() => null),
+    ]);
+    renderRouter(rdata, sdata);
+  } catch (e) { /* mantém o anterior */ }
+}
+async function refreshFindings() {
+  try {
+    state.findings = await getJSON("/api/findings");
+    renderHero(state.stats, state.latest);
+    renderProofsAndSteps();
+  } catch (e) { /* mantém o anterior */ }
+}
+async function refreshSnapshotsLog() {
+  try {
+    const s = await getJSON("/api/snapshots");
+    $("snapList").innerHTML = (s.snapshots || []).map(sn => {
+      const links = ["record_lite.json", "mtr_1.1.1.1.txt", "throughput.json", "iw_station.txt"]
+        .filter(f => sn.files.includes(f))
+        .map(f => `<a href="/snapshots/${encodeURIComponent(sn.name)}/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("");
+      return `<li><b>${esc(sn.name)}</b> <span class="muted">${esc(sn.mtime || "")}</span><br>${links}</li>`;
+    }).join("") || "<li class=\"muted\">nenhum snapshot ainda</li>";
+  } catch (e) { /* sem snapshots */ }
+  /* log do agente agora vive na tela Logs */
+}
+async function refresh() {
+  const q = qs();
+  try {
+    const [data, stats] = await Promise.all([getJSON("/api/data?" + q), getJSON("/api/stats?" + q)]);
+    state.records = data.records || []; state.stats = stats; state._meta = data;
+    drawLatency(); drawWifi(); renderHours(stats); renderRecent();
+    $("rangeInfo").textContent = data.count_total ? `${data.count_total} medições · ${data.first} → ${data.last}` : "";
+  } catch (e) { /* mantém gráficos anteriores */ }
+  try {
+    state.latest = await getJSON("/api/latest");
+    renderHero(state.stats, state.latest);
+  } catch (e) { /* pill mantém */ }
+}
+
+/* ---------- wizard de configuração ---------- */
+let WIZ_PRESETS = [];
+function updateWizHint() {
+  const p = WIZ_PRESETS.find(x => x.id === $("wizBrand").value);
+  $("wizHint").textContent = p ? ("Para esta marca: " + p.hint.join(" ")) : "";
+}
+async function loadSettings() {
+  try {
+    const s = await getJSON("/api/settings");
+    WIZ_PRESETS = s.presets || [];
+    const sel = $("wizBrand");
+    sel.innerHTML = WIZ_PRESETS.map(p => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+    sel.value = s.brand || "auto";
+    $("wizGateway").value = s.gateway_ip || "";
+    $("wizUser").value = s.username || "admin";
+    $("wizUpnp").checked = s.upnp_enabled !== false;
+    $("wizWeb").checked = s.web_enabled !== false;
+    $("wizSnmp").checked = !!s.snmp_enabled;
+    $("wizInterval").value = String(s.router_interval_s || 300);
+    const presetLabel = (WIZ_PRESETS.find(p => p.id === s.brand) || {}).label || s.brand;
+    $("wizState").textContent = s.configured
+      ? `· configurado (${s.has_password ? "com senha salva" : "sem senha"} · ${presetLabel})`
+      : "· não configurado";
+    const d = s.detected || {};
+    if (!s.configured && d.suggested_brand) sel.value = d.suggested_brand;
+    $("wizProvider").value = s.provider || (d.provider && d.provider.suggested_name) || "";
+    $("wizModel").value = s.model || d.router_model || "";
+    const pv = d.provider || {};
+    const ptrTxt = Object.entries(pv.ptrs || {}).slice(0, 3).map(([ip, h]) => `${ip} → ${h}`).join(" · ");
+    const neighTxt = (d.neighbors || []).slice(0, 6).map(n => n.ip).join(", ");
+    $("wizDetected").innerHTML =
+      `Rede atual: <b>${esc(d.ssid || "—")}</b> · gateway <b>${esc(d.gateway_ip || "—")}</b>${d.gateway_mac ? ` (MAC ${esc(d.gateway_mac)}${d.gateway_vendor ? " · " + esc(d.gateway_vendor) : ""})` : ""} · este PC <b>${esc(d.pc_ip || "—")}</b><br>` +
+      `Roteador detectado: <b>${esc(d.router_model || "—")}</b>${d.wan_ip ? ` · WAN ${esc(d.wan_ip)}` : ""}${d.wan_uptime_s != null ? ` · ligado há ${esc(Math.round(d.wan_uptime_s / 60))} min` : ""} · marca sugerida: <b>${esc(d.suggested_brand || "—")}</b><br>` +
+      `Provedor detectado (sugestão): <b>${esc(pv.suggested_name || "não identificado")}</b>${pv.public_ip ? ` · IP público ${esc(pv.public_ip)}` : ""}${ptrTxt ? ` · PTR: ${esc(ptrTxt)}` : ""}<br>` +
+      `Dispositivos na rede: <b>${esc(d.clients_count != null ? d.clients_count : "—")} clientes Wi-Fi</b> · ${esc(d.dhcp_count != null ? d.dhcp_count : "—")} leases DHCP · vizinhos ARP: ${esc(neighTxt || "—")}<br>` +
+      `MAC permanente deste PC (cadastre em Local Management): <b>${esc(d.mac_permanent || "—")}</b> · MAC atual: ${esc(d.mac_current || "—")}`;
+    const secTxt = s.has_password
+      ? `Senha salva com segurança: ${s.password_source === "secrets" ? "criptografada (AES-GCM) no cofre local" : "arquivo local protegido deste PC (legado, 0600)"}${s.secrets_mode ? " · cofre com permissão " + s.secrets_mode : ""} · fonte: ${s.password_source === "legacy" ? "arquivo legado ~/.config/netmonitor/router-password — salve pelo assistente para migrar ao cofre criptografado" : "data/secrets.json"} · a senha nunca é exibida de volta, registrada em log ou enviada a terceiros.`
+      : "Nenhuma senha salva ainda — preencha para coletar log interno e clientes do roteador.";
+    $("wizSecurity").innerHTML = "<b>Segurança das credenciais:</b> " + esc(secTxt);
+    updateWizHint();
+    if (!s.configured && !location.hash) setTab("config");
+    else if (location.hash.includes("config")) setTab("config");
+    if (ACTIVE_TAB === "config") $("wizDetails").open = true;
+    return s;
+  } catch (e) {
+    $("wizDetected").textContent = "Não foi possível carregar a configuração (" + e.message + ").";
+  }
+}
+function wizPayload() {
+  return {
+    brand: $("wizBrand").value,
+    gateway_ip: $("wizGateway").value.trim(),
+    provider: $("wizProvider").value.trim(),
+    model: $("wizModel").value.trim(),
+    username: $("wizUser").value.trim(),
+    upnp_enabled: $("wizUpnp").checked,
+    web_enabled: $("wizWeb").checked,
+    snmp_enabled: $("wizSnmp").checked,
+    router_interval_s: parseInt($("wizInterval").value, 10) || 300,
+    password: $("wizPass").value || undefined,
+    clear_password: $("wizClearPass").checked,
+    snmp_community: $("wizCommunity").value || undefined,
+  };
+}
+async function wizSave() {
+  $("wizResult").textContent = "salvando…";
+  try {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wizPayload()) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("wizPass").value = ""; $("wizCommunity").value = ""; $("wizClearPass").checked = false;
+    $("wizResult").textContent = "Salvo. Vale a partir da próxima sondagem ao roteador (até o intervalo configurado).";
+    loadSettings();
+  } catch (e) { $("wizResult").textContent = "Erro ao salvar: " + e.message; }
+}
+async function wizTest() {
+  $("wizResult").textContent = "testando (pode levar alguns segundos)…";
+  try {
+    const r = await fetch("/api/settings/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wizPayload()) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const x = d.result || {}, u = x.upnp || {}, w = x.web || {}, h = x.http || {}, sn = x.snmp || {};
+    const parts = [];
+    parts.push(u.found ? `UPnP: ${u.model || "detectado"} · WAN ${u.external_ip || "—"} · uptime ${u.uptime_s != null ? Math.round(u.uptime_s / 60) + "min" : "—"}` : `UPnP: ${u.error || "sem resposta"}`);
+    parts.push(`HTTP: ${h.status != null ? h.status : (h.error || "—")}`);
+    parts.push(w.authenticated ? `Web: autenticado · log ${w.sys_log_count != null ? w.sys_log_count : "—"} eventos · ${w.clients} clientes · ${w.dhcp_clients} DHCP` : `Web: ${w.skipped || w.error || "sem acesso"}`);
+    if (sn.sysDescr || sn.error) parts.push(`SNMP: ${sn.sysDescr || sn.error}`);
+    $("wizResult").textContent = "Teste via " + (x.gateway_ip || "—") + ": " + parts.join(" · ");
+  } catch (e) { $("wizResult").textContent = "Erro no teste: " + e.message; }
+}
+$("wizBrand").addEventListener("change", updateWizHint);
+$("btnWizSave").addEventListener("click", wizSave);
+$("btnWizTest").addEventListener("click", wizTest);
+
+/* ---------- abas de menu ---------- */
+let ACTIVE_TAB = "overview";
+function initialTab() {
+  const h = location.hash || "";
+  if (h.includes("ajuda") || h.includes("help")) return "help";
+  if (h.includes("logs")) return "logs";
+  if (h.includes("router") || h.includes("roteador")) return "router";
+  if (h.includes("config")) return "config";
+  return "overview";
+}
+function setTab(name) {
+  ACTIVE_TAB = name;
+  document.querySelectorAll("[data-tab]").forEach(el => { el.hidden = el.dataset.tab !== name; });
+  document.querySelectorAll("[data-tabbtn]").forEach(b => b.classList.toggle("active", b.dataset.tabbtn === name));
+  if (name === "router") { drawWifi(); refreshRouter(); }
+  if (name === "logs") { refreshLogs(); }
+  if (name === "config") { $("wizDetails").open = true; }
+  if (name === "overview") { drawLatency(); }
+  try { history.replaceState(null, "#" + name); } catch (e) { /* arquivo local */ }
+}
+document.querySelectorAll("[data-tabbtn]").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tabbtn)));
+
+/* ---------- tela de logs com filtros ---------- */
+let LOG_CACHE = { agent: [], router: [], syslog: [] };
+const SEV_NAMES = ["EMERG", "ALERT", "CRIT", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG"];
+function sevName(n) { return SEV_NAMES[typeof n === "number" ? n : 6] || "INFO"; }
+function agentLevel(line) {
+  if (/ANOMALIA/.test(line)) return "ANOMALIA";
+  if (/erro|falh|recusad/i.test(line)) return "ERROR";
+  return "INFO";
+}
+async function refreshLogs() {
+  const jobs = [];
+  jobs.push(getJSON("/api/log?lines=500").then(d => {
+    LOG_CACHE.agent = (d.lines || []).map(l => ({ time: l.slice(0, 19), level: agentLevel(l), text: l }));
+  }).catch(() => {}));
+  jobs.push(getJSON("/api/router").then(d => {
+    const w = ((d || {}).router || {}).web || {};
+    LOG_CACHE.router = (w.sys_log || []).map(e => ({ time: e.when || "", level: e.level || "INFO", text: e.msg || "" }));
+  }).catch(() => {}));
+  jobs.push(getJSON("/api/routerlog?lines=200").then(d => {
+    LOG_CACHE.syslog = (d.lines || []).map(e => ({ time: e.received_at || "", level: sevName(e.severity), text: e.message || "" }));
+  }).catch(() => {}));
+  await Promise.all(jobs);
+  renderLogs();
+}
+function renderLogs() {
+  const src = $("logSource").value, lvl = $("logLevel").value;
+  const q = $("logSearch").value.trim().toLowerCase();
+  const lim = parseInt($("logLimit").value, 10) || 100;
+  const groups = [];
+  if (src === "all" || src === "agent") groups.push(["Agente", LOG_CACHE.agent]);
+  if (src === "all" || src === "router") groups.push(["Roteador (log interno)", LOG_CACHE.router]);
+  if (src === "all" || src === "syslog") groups.push(["Roteador (syslog UDP)", LOG_CACHE.syslog]);
+  let total = 0, shown = 0;
+  let html = "<tr><th>Hora</th><th>Origem</th><th>Nível</th><th>Mensagem</th></tr>";
+  groups.forEach(([label, rows]) => {
+    const kept = rows.filter(e => (lvl === "all" || e.level === lvl)
+      && (!q || e.text.toLowerCase().includes(q) || String(e.time).toLowerCase().includes(q)));
+    total += kept.length;
+    kept.slice(-lim).forEach(e => {
+      shown++;
+      html += `<tr><td style="text-align:left;white-space:nowrap">${esc(e.time)}</td><td style="text-align:left">${esc(label)}</td><td style="text-align:left"><span class="lvl lvl-${esc(e.level)}">${esc(e.level)}</span></td><td style="text-align:left;white-space:normal">${esc(e.text)}</td></tr>`;
+    });
+  });
+  $("logTable").innerHTML = html + (shown ? "" : '<tr><td colspan="4">Nenhuma linha com esses filtros.</td></tr>');
+  $("logCount").textContent = `${shown} exibidas · ${total} no filtro`;
+}
+["logSource", "logLevel", "logLimit"].forEach(id => $(id).addEventListener("change", renderLogs));
+$("logSearch").addEventListener("input", renderLogs);
+
+/* ---------- eventos ---------- */
+document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-preset]").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  state.preset = b.dataset.preset;
+  const { from, to } = computeRange();
+  $("inpFrom").value = from ? localInputValue(from).slice(0, 16) : "";
+  $("inpTo").value = to ? localInputValue(to).slice(0, 16) : "";
+  refresh();
+}));
+$("btnApply").addEventListener("click", () => {
+  document.querySelectorAll("[data-preset]").forEach(x => x.classList.remove("active"));
+  state.preset = "custom";
+  state.from = $("inpFrom").value ? new Date($("inpFrom").value) : null;
+  state.to = $("inpTo").value ? new Date($("inpTo").value) : null;
+  refresh();
+});
+$("chkAnomaly").addEventListener("change", refresh);
+["chkProv", "chkLog"].forEach(id => $(id).addEventListener("change", drawLatency));
+$("wifiDetails").addEventListener("toggle", () => requestAnimationFrame(drawWifi));
+window.addEventListener("resize", () => { drawLatency(); drawWifi(); });
+bindHover("chLatency", "tipLatency", "hoverLat");
+bindHover("chWifi", "tipWifi", "hoverWifi");
+
+/* init */
+(function init() {
+  setTab(initialTab());
+  const now = new Date();
+  $("inpFrom").value = localInputValue(new Date(now.getFullYear(), now.getMonth(), now.getDate())).slice(0, 16);
+  $("inpTo").value = localInputValue(now).slice(0, 16);
+  refresh(); refreshFindings(); refreshRouter(); refreshSnapshotsLog(); loadSettings();
+  setInterval(() => {
+    if ($("chkLive").checked) {
+      refresh();
+      if (ACTIVE_TAB === "logs" && $("logLive") && $("logLive").checked) refreshLogs();
+    }
+  }, 5000);
+  setInterval(() => { refreshFindings(); refreshRouter(); }, 60000);
+  setInterval(refreshSnapshotsLog, 60000);
+})();
+</script>
+</body>
+</html>

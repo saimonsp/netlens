@@ -1,0 +1,45 @@
+{
+  "_comment": "Ajuste aqui os intervalos/limiares. Horarios no fuso local (America/Sao_Paulo).",
+  "window_start": "15:30",
+  "window_end": "18:30",
+  "fast_interval_s": 15,
+  "fast_interval_window_s": 5,
+  "slow_interval_s": 60,
+  "mtr_interval_s": 300,
+  "mtr_interval_window_s": 120,
+  "mtr_cycles": 10,
+  "traceroute_interval_s": 600,
+  "scan_interval_s": 1800,
+  "throughput_interval_s": 1800,
+  "throughput_interval_window_s": 900,
+  "download_mb": 10,
+  "upload_mb": 5,
+  "public_ip_interval_s": 1800,
+  "snapshot_cooldown_s": 300,
+  "report_interval_s": 3600,
+  "router_interval_s": 300,
+  "router": {
+    "http_enabled": true,
+    "http_timeout_s": 3,
+    "upnp_enabled": true,
+    "upnp_timeout_s": 3,
+    "snmp_enabled": false,
+    "snmp_community": "",
+    "web_enabled": true,
+    "web_password_file": "~/.config/netmonitor/router-password"
+    "snmp_timeout_s": 1.5
+  },
+  "anomaly": {
+    "gateway_avg_ms": 25,
+    "gateway_loss_pct": 0,
+    "external_avg_ms": 250,
+    "retry_ratio_delta": 0.3,
+    "signal_dbm_weak": -75
+  },
+  "targets": {
+    "primary_external": "1.1.1.1",
+    "secondary_external": "8.8.8.8",
+    "dns_names": ["google.com", "cloudflare.com"],
+    "http_url": "https://www.google.com/generate_204"
+  }
+}

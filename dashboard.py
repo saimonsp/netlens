@@ -1,0 +1,909 @@
+#!/usr/bin/env python3
+"""
+dashboard.py - servidor web local do netmonitor (somente stdlib).
+
+Sirve dashboard.html + APIs JSON calculadas de data/metrics-*.jsonl:
+  /api/latest     amostra mais recente + idade
+  /api/data       amostras (slim) filtradas por periodo/anomalia, com downsample
+  /api/stats      agregados por hora do periodo filtrado (usa report.stats)
+  /api/findings   problemas identificados + veredito (base completa)
+  /api/log        cauda do logs/agent.log
+  /api/snapshots  lista de snapshots; arquivos via /snapshots/<dir>/<file>
+
+Padrao: 127.0.0.1:8787 (uso local). Rode como servico systemd de usuario
+(netmonitor-web.service) para subir sozinho no boot.
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse, unquote
+
+BASE = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE))
+import report as report_mod  # noqa: E402
+import router as router_mod  # noqa: E402
+
+DATA = BASE / "data"
+SNAPSHOTS = BASE / "snapshots"
+LOGS = BASE / "logs"
+LOCK = threading.Lock()
+CACHE = {}  # path -> (mtime_ns, size, records)
+
+# --- coletor syslog do roteador (acesso concedido: o roteador envia, nos escutamos)
+# Porta 5514/UDP (>=1024, sem privilegio). No painel do roteador: ativar Syslog
+# remoto apontando para o IP deste PC, porta 5514. Ver README.
+SYSLOG_PORT = 5514
+SYSLOG_STATE = {"listening": False, "error": None, "count": 0, "last_at": None}
+SYSLOG_LINES = deque(maxlen=500)
+SYSLOG_LOCK = threading.Lock()
+
+
+def _syslog_loop(port):
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("0.0.0.0", port))
+        s.settimeout(1.0)
+        with SYSLOG_LOCK:
+            SYSLOG_STATE.update(listening=True, error=None)
+    except OSError as e:
+        with SYSLOG_LOCK:
+            SYSLOG_STATE.update(listening=False, error=f"{type(e).__name__}: {e}")
+        return
+    LOGS.mkdir(parents=True, exist_ok=True)
+    logpath = LOGS / "router-syslog.log"
+    while True:
+        try:
+            data, addr = s.recvfrom(65536)
+        except socket.timeout:
+            continue
+        except OSError:
+            continue
+        raw = data.decode(errors="replace").strip()
+        if not raw:
+            continue
+        m = re.match(r"<(\d+)>?(.*)", raw, re.S)
+        if m:
+            pri = int(m.group(1)); message = m.group(2).strip()
+            facility, severity = pri // 8, pri % 8
+        else:
+            facility = severity = None; message = raw
+        entry = {"received_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                 "from": addr[0], "facility": facility, "severity": severity,
+                 "message": message[:500]}
+        with SYSLOG_LOCK:
+            SYSLOG_LINES.append(entry)
+            SYSLOG_STATE["count"] += 1
+            SYSLOG_STATE["last_at"] = entry["received_at"]
+        try:
+            with open(logpath, "a", encoding="utf-8") as f:
+                f.write(f"{entry['received_at']} {addr[0]} {raw}\n")
+        except OSError:
+            pass
+
+
+def load_all():
+    """Registros de todos os jsonl, com cache por (mtime,size) de arquivo."""
+    recs = []
+    for p in sorted(DATA.glob("metrics-*.jsonl")):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        key = (st.st_mtime_ns, st.st_size)
+        with LOCK:
+            hit = CACHE.get(str(p))
+            if hit and hit[0] == key[0] and hit[1] == key[1]:
+                recs.extend(hit[2])
+                continue
+        parsed = []
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line:
+                try:
+                    parsed.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        with LOCK:
+            CACHE[str(p)] = (key[0], key[1], parsed)
+        recs.extend(parsed)
+    recs.sort(key=lambda r: r.get("ts", ""))
+    return recs
+
+
+def parse_dt(s):
+    if not s:
+        return None
+    try:
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return d
+
+
+def rec_dt(r):
+    try:
+        return datetime.fromisoformat(r.get("ts", ""))
+    except ValueError:
+        return None
+
+
+def slim(r):
+    w = r.get("wifi") or {}
+    ic = r.get("iface_stats") or {}
+    dns = r.get("dns") or {}
+    thr = r.get("throughput") or {}
+    http = r.get("http") or {}
+    sysd = r.get("system") or {}
+    ph = r.get("prov_hop") or {}
+    gw = r.get("gateway") or {}
+    e1 = r.get("ext_1111") or {}
+    e8 = r.get("ext_8888") or {}
+    return {
+        "ts": r.get("ts"), "ts_local": r.get("ts_local"), "hour": r.get("hour"),
+        "intensive": r.get("intensive_window"), "iface": r.get("iface"),
+        "gateway_ip": r.get("gateway_ip"),
+        "gw_avg": gw.get("avg_ms"), "gw_max": gw.get("max_ms"), "gw_loss": gw.get("loss_pct"),
+        "ext_avg": e1.get("avg_ms"), "ext_loss": e1.get("loss_pct"),
+        "ext8_avg": e8.get("avg_ms"),
+        "provhop_ip": ph.get("target"), "provhop_avg": ph.get("avg_ms"),
+        "signal": w.get("signal_dbm"), "signal_avg": w.get("signal_avg_dbm"),
+        "retry": w.get("retry_ratio_delta"), "beacon_delta": w.get("beacon_loss_delta"),
+        "reconnected": bool(w.get("reconnected")), "conn_time": w.get("connected_time_s"),
+        "tx_bitrate": w.get("tx_bitrate_mbps"), "rx_bitrate": w.get("rx_bitrate_mbps"),
+        "expected": w.get("expected_mbps"), "channel": w.get("channel"), "ssid": w.get("ssid"),
+        "rx_mbps": ic.get("rx_mbps"), "tx_mbps": ic.get("tx_mbps"),
+        "dns_gw": (dns.get("via_gateway") or {}).get("query_ms"),
+        "dns_1111": (dns.get("via_1111") or {}).get("query_ms"),
+        "http_total": http.get("total_s"),
+        "dl": thr.get("dl_mbps"), "ul": thr.get("ul_mbps"),
+        "load1": sysd.get("load1"), "mem_avail_mb": sysd.get("mem_avail_mb"),
+        "swap_used_mb": sysd.get("swap_used_mb"),
+        "flags": r.get("flags") or [], "anomaly": bool(r.get("anomaly")),
+    }
+
+
+def filter_recs(recs, qs):
+    frm = parse_dt(qs.get("from", [None])[0])
+    to = parse_dt(qs.get("to", [None])[0])
+    anomaly_only = qs.get("anomaly_only", ["0"])[0] in ("1", "true", "True")
+    out = []
+    for r in recs:
+        d = rec_dt(r)
+        if frm and d and d < frm:
+            continue
+        if to and d and d > to:
+            continue
+        if anomaly_only and not r.get("anomaly"):
+            continue
+        out.append(r)
+    return out
+
+
+def downsample(recs, max_points=2500):
+    """Reduz p/ grafico preservando picos: em cada bucket fica a amostra de maior gateway."""
+    if len(recs) <= max_points:
+        return recs
+    bucket = (len(recs) + max_points - 1) // max_points
+    out = []
+    for i in range(0, len(recs), bucket):
+        chunk = recs[i:i + bucket]
+        best = max(chunk, key=lambda r: (r.get("gateway") or {}).get("avg_ms") or -1)
+        out.append(best)
+    return out
+
+
+# ---------------------------------------------------------------- findings
+SEV_ORDER = {"alta": 0, "media": 1, "baixa": 2, "info": 3}
+
+
+def collect_findings(recs):
+    findings = []
+
+    def add(sev, title, evidence, interp, action):
+        findings.append({"severity": sev, "title": title, "evidence": evidence,
+                         "interpretation": interp, "action": action})
+
+    if not recs:
+        return [{"severity": "info", "title": "Sem dados ainda",
+                 "evidence": "data/metrics-*.jsonl vazio", "interpretation": "O agente ainda não coletou.",
+                 "action": "Aguardar o próximo ciclo do netmonitor."}]
+    ps = {}
+    for name, (a, b) in report_mod.PERIODS.items():
+        ps[name] = report_mod.stats([r for r in recs if isinstance(r.get("hour"), int) and a <= r["hour"] < b])
+    tarde = ps["tarde-problema 15-18"]
+    manha = ps["manha 08-12"]
+    noite = ps["noite 22-24"]
+    latest = recs[-1]
+
+    def p95(s, k):
+        v = (s.get(k) or {}).get("p95")
+        return None if v is None else round(v)
+
+    gw_t, gw_m = p95(tarde, "gateway_ms"), p95(manha, "gateway_ms")
+    ext_t = p95(tarde, "ext_ms")
+    bey_t = p95(tarde, "beyond_gw_ms")
+    sig_t = (tarde.get("signal_dbm") or {}).get("mean")
+    sig_all = report_mod.stats(recs).get("signal_dbm", {}).get("mean")
+    retry_t = (tarde.get("retry_ratio") or {}).get("mean")
+    retry_max = (report_mod.stats(recs).get("retry_ratio") or {}).get("max")
+    txbr_t = (tarde.get("tx_bitrate") or {}).get("p50")
+    dl_t = (tarde.get("dl_mbps") or {}).get("mean")
+    dl_m = (manha.get("dl_mbps") or {}).get("mean")
+    n_tarde = tarde.get("n_samples", 0)
+
+    if gw_t is not None and gw_t > 25:
+        add("alta", f"Latência alta já no 1º salto (PC→roteador) na tarde",
+            f"gateway p95 15–18h = {gw_t} ms (manhã: {report_mod.fmt(gw_m)} ms, n={n_tarde}). Local sadio é <5–10 ms.",
+            "O problema nasce ANTES do provedor: rádio WiFi, roteador ou outro device da LAN. "
+            "Se fosse só a CRAVNET, o ping ao próprio roteador ficaria <10 ms.",
+            "Teste decisivo: cabo Ethernet 15:30–17:30. Se o cabo ficar bom, é WiFi (ver itens abaixo).")
+    elif gw_t is not None and gw_t <= 10 and ext_t is not None and ext_t > 150:
+        add("alta", "Gateway rápido, externo lento — suspeito: provedor",
+            f"gateway p95={gw_t} ms, externo p95={ext_t} ms, além-gateway p95={report_mod.fmt(bey_t)} ms.",
+            "A latência nasce depois do roteador (CRAVNET/CGNAT/backhaul).",
+            "Enviar reports/report.md + snapshots/ ao suporte e pedir análise de congestionamento do link/CGNAT e níveis ópticos.")
+    if retry_t is not None and retry_t > 0.3:
+        add("alta", f"Retries WiFi altíssimos na tarde ({report_mod.fmt(retry_t * 100)}% dos pacotes)",
+            f"Média 15–18h = {report_mod.fmt((retry_t or 0) * 100)}%, pico = "
+            f"{report_mod.fmt((retry_max or 0) * 100)}% (normal: <5%).",
+            "O rádio está retransmitindo quase todo pacote: interferência forte, sinal muito fraco ou AP sobrecarregado no horário.",
+            "Aproximar o AP, 20 MHz + canal menos ocupado (1/6/11), e testar por cabo para isolar.")
+    if sig_t is not None and sig_t < -72:
+        add("alta", f"Sinal WiFi fraco (média {report_mod.fmt(sig_t)} dBm na tarde)",
+            f"Média 15–18h = {report_mod.fmt(sig_t)} dBm; média geral = {report_mod.fmt(sig_all)} dBm. "
+            "Bom seria >−65 dBm; abaixo de −75 dBm o MCS desaba para 6,5–14 Mbps.",
+            "Distância/obstáculos entre PC e AP e/ou interferência: o link negocia as taxas mínimas.",
+            "Reposicionar AP/PC sem paredes no caminho; cabo Ethernet elimina a variável.")
+    if txbr_t is not None and txbr_t < 30:
+        add("media", f"Bitrate negociado baixo (mediana TX {report_mod.fmt(txbr_t)} Mbps na tarde)",
+            f"TX mediana 15–18h = {report_mod.fmt(txbr_t)} Mbps (manhã: {report_mod.fmt((manha.get('tx_bitrate') or {}).get('p50'))} Mbps).",
+            "Com bitrate nessa faixa, qualquer congestionamento vira lentidão perceptível.",
+            "Mesmas correções de sinal/canal; seu adaptador ath9k é só 2,4 GHz (sem 5 GHz).")
+    # reconexoes / beacon
+    reconn = sum(1 for r in recs if (r.get("wifi") or {}).get("reconnected"))
+    beacon_ev = sum(1 for r in recs if ((r.get("wifi") or {}).get("beacon_loss_delta") or 0) > 0)
+    if reconn or beacon_ev:
+        add("media", "Instabilidade de associação WiFi (reconexões/beacon loss)",
+            f"{reconn} amostras marcando reconexão e {beacon_ev} com beacon loss no período "
+            "(ver journal_kernel_wifi nos snapshots: auth timeout + reauth).",
+            "O PC perde beacons do AP e reassocia: sintoma clássico de rádio degradado/interferência no horário, "
+            "e explica por que 'reiniciar' alivia até o próximo ciclo.",
+            "Observar se as reautenticações concentram ~16h; cabo elimina de vez esse sintoma.")
+    # perda gateway
+    gw_loss_recs = [r for r in recs if ((r.get("gateway") or {}).get("loss_pct") or 0) > 0]
+    if gw_loss_recs:
+        mx = max((r.get("gateway") or {}).get("loss_pct") or 0 for r in gw_loss_recs)
+        add("media", f"Perda de pacotes até o roteador ({len(gw_loss_recs)} amostras, máx {mx:g}%)",
+            f"{len(gw_loss_recs)}/{len(recs)} amostras com perda no ping ao gateway.",
+            "Perda já no 1º salto reforça gargalo local (rádio saturado descarta/retransmite até cair).",
+            "Corrigir o rádio/LAN antes de cobrar o provedor.")
+    # vizinhos / canal
+    scan = None
+    for r in reversed(recs):
+        if (r.get("wifi_scan") or {}).get("top"):
+            scan = r["wifi_scan"]; break
+    own_ssid = (latest.get("wifi") or {}).get("ssid")
+    own_ch = (latest.get("wifi") or {}).get("channel")
+    if scan and scan.get("top"):
+        top = scan["top"][0]
+        own = next((a for a in scan["top"] if a.get("ssid") == own_ssid), None)
+        overlap = (top.get("freq_mhz") is not None and own_ch is not None
+                   and abs(top["freq_mhz"] - (2407 + 5 * (own_ch or 1))) <= 40)
+        add("media", "Canal 2,4 GHz congestionado por vizinhos",
+            f"Scan mais recente: {scan.get('total_aps')} APs; mais forte: '{top.get('ssid')}' "
+            f"{top.get('signal_pct')}% no canal {top.get('channel')} "
+            f"(seu AP '{own_ssid}': {report_mod.fmt((own or {}).get('signal_pct'))}% canal {report_mod.fmt((own or {}).get('channel'))}).",
+            ("Vizinho forte sobreposto ao seu canal (40 MHz ocupa 1–9): seus pacotes disputam o ar "
+             "com ele, sobretudo quando ele está ativo no fim da tarde." if overlap else
+             "Há muitos APs em 2,4 GHz no entorno; mesmo sem sobreposição direta de canal, o ar está disputado."),
+            "No roteador: largura 20 MHz e canal 1/6/11 com menor soma de sinais vizinhos (grade nos snapshots).")
+    if dl_t is not None and dl_t < 5:
+        add("alta", f"Velocidade despenca na tarde (download médio {dl_t:.1f} Mbps)",
+            f"DL Cloudflare 15–18h: média {dl_t:.1f} Mbps (manhã: {report_mod.fmt(dl_m,)} Mbps). "
+            "Amostras parciais por timeout contam como evidência de colapso, não de erro de medição.",
+            "Sintoma final do usuário: com retries >100%, a banda útil cai para 1–5 Mbps mesmo com fibra na porta.",
+            "Após corrigir o rádio, re-medir: se o DL continuar caindo com gateway <10 ms, aí sim é provedor.")
+    # concentracao de anomalias a tarde
+    anoms = [r for r in recs if r.get("anomaly")]
+    if anoms:
+        tarde_an = sum(1 for r in anoms if 15 <= (r.get("hour") or -1) < 18)
+        add("info", f"{len(anoms)} amostras anômalas coletadas; {tarde_an} entre 15–18h",
+            f"Total de anomalias = {len(anoms)} ({tarde_an} na janela 15–18h) de {len(recs)} amostras; "
+            f"período {recs[0].get('ts_local')} → {recs[-1].get('ts_local')}.",
+            "A concentração horária é o padrão a provar com mais dias (o suporte costuma pedir 'reiniciar e observar').",
+            "Manter o agente por 2–3 tardes; o veredito em reports/report.html consolida manhã × tarde.")
+    # DNS
+    dns_gw = (report_mod.stats(recs).get("dns_gw_ms") or {})
+    dns_11 = (report_mod.stats(recs).get("dns_1111_ms") or {})
+    if dns_gw.get("mean") is not None and dns_11.get("mean") is not None:
+        if dns_gw["mean"] > 3 * max(dns_11["mean"], 1) and dns_gw["mean"] > 100:
+            add("baixa", "DNS do roteador muito mais lento que DNS público",
+                f"DNS via gateway: média {dns_gw['mean']:.0f} ms; via 1.1.1.1: {dns_11['mean']:.0f} ms.",
+                "Resolver nomes pelo roteador pode adicionar lentidão percebida ao abrir sites, mesmo com ping ok.",
+                "Testar DNS 1.1.1.1/8.8.8.8 direto no sistema/roteador (a coleta já compara os dois).")
+    # swap / maquina
+    sysd = latest.get("system") or {}
+    if sysd.get("swap_used_mb") is not None and sysd.get("mem_total_mb"):
+        frac = sysd["swap_used_mb"] / max(sysd["mem_total_mb"], 1)
+        if frac > 0.5:
+            add("baixa", f"Máquina sob pressão de memória (swap {sysd.get('swap_used_mb')} MB em uso)",
+                f"Última amostra: swap usado {sysd.get('swap_used_mb')} MB de ~{sysd.get('mem_total_mb')} MB de RAM, "
+                f"load1={sysd.get('load1')}.",
+                "Swap alto pode deixar o PC 'pesado', mas NÃO explica ping de 70–150 ms ao roteador — são fenômenos separados.",
+                "Observar consumo (navegadores devs abertos); não confundir com a causa de rede.")
+    if n_tarde < 20:
+        add("info", "Coleta da tarde ainda curta para veredito final",
+            f"Apenas n={n_tarde} amostras entre 15–18h até agora.",
+            "Os números acima são do que já foi coletado hoje; o padrão fica conclusivo com mais tardes.",
+            "Deixar o agente rodar; o veredito preliminar já aparece em reports/report.html.")
+    # ---- roteador (sondas ao gateway em rec["router"]) ----
+    rprobes = [r for r in recs if r.get("router")]
+    if rprobes:
+        def _rok(rp):
+            return bool((rp.get("http") or {}).get("status") or (rp.get("upnp") or {}).get("found")
+                        or (rp.get("snmp") or {}).get("sysDescr"))
+        n_ok = sum(1 for r in rprobes if _rok(r["router"]))
+        reboots = []
+        prev_by_gw = {}
+        for r in rprobes:
+            rp = r["router"]; gwk = rp.get("gateway_ip")
+            up_s = (rp.get("upnp") or {}).get("uptime_s") or (rp.get("snmp") or {}).get("uptime_s")
+            if gwk in prev_by_gw and isinstance(up_s, int) and isinstance(prev_by_gw[gwk], (int, float)) \
+                    and up_s < prev_by_gw[gwk] - 900:
+                reboots.append(r.get("ts_local"))
+            if isinstance(up_s, int):
+                prev_by_gw[gwk] = up_s
+        if reboots:
+            add("alta", f"O roteador reiniciou {len(reboots)} vez(es) no período",
+                "Uptime do roteador (UPnP/SNMP) caiu entre coletas em: " + ", ".join(str(x) for x in reboots) + ".",
+                "Reinício/queda do aparelho explica 'voltou ao normal depois de reiniciar' pelo outro motivo: "
+                "o equipamento estava travado ou caindo — veja se coincide com os horários de lentidão.",
+                "Conferir no log dos snapshots se há quedas de WAN associadas; se reinicia sozinho todo dia ~16h, cobrar troca/manutenção.")
+        last_rp = rprobes[-1]["router"]
+        u = last_rp.get("upnp") or {}
+        ext_ip = u.get("external_ip") or ""
+        if ext_ip.startswith("100."):
+            try:
+                second = int(ext_ip.split(".")[1])
+            except (ValueError, IndexError):
+                second = -1
+            if 64 <= second <= 127:
+                add("media", "Seu roteador está atrás de CGNAT (IP compartilhado do provedor)",
+                    f"IP da WAN do roteador: {ext_ip} (faixa 100.64.0.0/10, CGNAT).",
+                    "O provedor compartilha um IP público entre vários clientes. Congestionamento no CGNAT no pico da tarde "
+                    "também derruba a velocidade — mas só é a causa se o trecho local estiver bom (gateway <10 ms).",
+                    "Se após corrigir o Wi-Fi o gateway ficar rápido e a internet continuar lenta às 16h, "
+                    "este item vira a evidência principal para cobrar a CRAVNET (anexar report.md + snapshots).")
+        web = last_rp.get("web") or {}
+        if web.get("authenticated"):
+            add("info", f"Acesso web ao roteador ativo: {web.get('sys_log_count', 0)} eventos de log e "
+                        f"{len(web.get('clients') or [])} clientes Wi-Fi",
+                f"Login somente-leitura concedido (arquivo de senha local 0600) no gateway "
+                f"{last_rp.get('gateway_ip')}; log interno, DHCP e clientes coletados a cada ~5 min.",
+                "O log completo do aparelho fica nos snapshots (router_web_syslog.txt) para correlacionar "
+                "quedas/reinícios com os horários de lentidão.",
+                "Nenhuma ação: manter a liberação por MAC no roteador e o arquivo de senha protegido.")
+        elif web.get("error"):
+            add("baixa", "Login web do roteador não autenticou",
+                f"Última sonda: {str(web.get('error'))[:160]}"
+                + (f" (detalhe: {web.get('auth_status')})" if web.get("auth_status") else ""),
+                "A senha pode ter mudado ou foi digitada errada no arquivo local; o agente entra em cooldown "
+                "anti-bloqueio e não fica tentando.",
+                "Corrigir o arquivo ~/.config/netmonitor/router-password (sem enviá-la no chat) e aguardar o cooldown.")
+        if n_ok == 0 and len(rprobes) >= 3:
+            add("info", "Não foi possível ler dados do roteador (gerência sem resposta)",
+                f"{len(rprobes)} sondas ao gateway ({rprobes[-1]['router'].get('gateway_ip')}): "
+                "página web, UPnP e SNMP não responderam (timeout/filtrado).",
+                "É comum o provedor desativar a administração remota do aparelho. Sem isso, log interno, "
+                "sinal da fibra e lista de clientes do roteador ficam inacessíveis sem a senha de administrador.",
+                "Pedir ao suporte a liberação do acesso web/SNMP ou a senha de administrador; o agente já tenta a cada ciclo e passa a coletar assim que responder.")
+        elif u.get("modelName") or u.get("friendlyName"):
+            add("info", f"Roteador identificado: {u.get('friendlyName') or u.get('modelName')}",
+                f"Gateway {last_rp.get('gateway_ip')} · MAC {last_rp.get('mac') or '—'} · "
+                f"uptime na última sonda: {u.get('uptime_s')} s · IP WAN: {ext_ip or '—'}.",
+                "Identificação automática via UPnP — incluindo reinícios (uptime) e tráfego total da WAN.",
+                "Nenhuma ação: item informativo para correlacionar reinícios/quedas com os horários de lentidão.")
+    with SYSLOG_LOCK:
+        syslog_snapshot = list(SYSLOG_LINES)
+        syslog_count = SYSLOG_STATE["count"]
+    if syslog_snapshot:
+        last_msg = syslog_snapshot[-1].get("message", "")
+        add("info", f"Logs do roteador chegando por syslog ({syslog_count} mensagens)",
+            f"Canal concedido pelo roteador na porta {SYSLOG_PORT}/UDP — última: {last_msg[:160]}",
+            "O próprio roteador envia seus logs para este PC: nenhuma sondagem nossa. "
+            "Quedas de WAN, DHCP e eventos de Wi-Fi do aparelho aparecem aqui com horário.",
+            "Nenhuma ação: manter o syslog ativado no roteador; as linhas completas ficam em logs/router-syslog.log.")
+    findings.sort(key=lambda f: SEV_ORDER.get(f["severity"], 9))
+    return findings
+
+
+def service_active():
+    try:
+        r = subprocess.run(["systemctl", "--user", "is-active", "netmonitor"],
+                           capture_output=True, text=True, timeout=3)
+        return r.stdout.strip()
+    except Exception:  # noqa: BLE001
+        return "desconhecido"
+
+
+# ---------------------------------------------------------------- settings (wizard)
+def _read_json_safe(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _write_json_atomic(path, obj, mode=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode or 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    if mode:
+        os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def _base_router_cfg():
+    cfg = _read_json_safe(BASE / "config.json")
+    r = cfg.get("router") if isinstance(cfg, dict) else None
+    return dict(r) if isinstance(r, dict) else {}
+
+
+def _run_text(cmd, timeout=4):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+_PROVIDER_CACHE = {"at": 0.0, "data": None}
+
+
+def _detect_provider(latest):
+    """Sugestao de provedor: IP publico + PTR reverso dos saltos + org (best-effort)."""
+    if _PROVIDER_CACHE["data"] is not None and time.monotonic() - _PROVIDER_CACHE["at"] < 600:
+        return dict(_PROVIDER_CACHE["data"])
+    pub = None
+    loc = None
+    txt = _run_text(["curl", "-sL", "--max-time", "4", "https://www.cloudflare.com/cdn-cgi/trace"])
+    for line in txt.splitlines():
+        k, _, v = line.partition("=")
+        if k.strip() == "ip" and v.strip():
+            pub = v.strip()
+        elif k.strip() == "loc":
+            loc = v.strip()
+    if not pub:
+        cand = _run_text(["curl", "-s", "--max-time", "4", "https://api.ipify.org"]).strip()
+        pub = cand if re.fullmatch(r"[\d.]+", cand or "") else None
+    ips = []
+    if pub:
+        ips.append(pub)
+    mtr = (latest.get("mtr") or {}) if latest else {}
+    for hop in (mtr.get("external_hops") or []):
+        h = hop.get("host")
+        if h and h not in ips and not h.startswith(
+                ("192.168.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.", "10.")):
+            ips.append(h)
+    ptrs = {}
+    if ips:
+        def _ptr(ip):
+            try:
+                return ip, socket.gethostbyaddr(ip)[0]
+            except Exception:  # noqa: BLE001
+                return ip, None
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                for ip, host in ex.map(_ptr, ips[:7], timeout=4):
+                    if host:
+                        ptrs[ip] = host
+        except Exception:  # noqa: BLE001
+            pass
+    org = None
+    if pub:
+        o = _run_text(["curl", "-s", "--max-time", "4", f"https://ipapi.co/{pub}/org/"]).strip()
+        if o and len(o) > 2 and "Reserved" not in o and "error" not in o.lower():
+            org = o[:120]
+    name = org
+    if not name:
+        for host in ptrs.values():
+            labels = [x for x in host.rstrip(".").split(".") if x]
+            if len(labels) >= 2:
+                cand = ".".join(labels[-2:])
+                if cand != "co.br" and not re.fullmatch(r"[0-9.]+", cand):
+                    name = cand
+                    break
+    data = {"public_ip": pub, "country": loc, "org": org, "ptrs": ptrs,
+            "suggested_name": name}
+    _PROVIDER_CACHE.update(at=time.monotonic(), data=data)
+    return dict(data)
+
+
+def _detected_info():
+    recs = load_all()
+    last = recs[-1] if recs else {}
+    iface = last.get("iface") or "wlp1s0"
+    mac_cur = mac_perm = None
+    out = _run_text(["ip", "link", "show", iface])
+    m = re.search(r"link/ether ([\da-f:]+)", out)
+    if m:
+        mac_cur = m.group(1)
+    m = re.search(r"permaddr ([\da-f:]+)", out)
+    mac_perm = m.group(1) if m else mac_cur
+    if not mac_perm:
+        out2 = _run_text(["iw", "dev", iface, "info"])
+        m = re.search(r"permaddr ([\da-f:]+)", out2)
+        mac_perm = m.group(1) if m else mac_cur
+    pc_ip = None
+    gw = last.get("gateway_ip")
+    if gw:
+        out3 = _run_text(["ip", "route", "get", gw])
+        m = re.search(r"src ([\d.]+)", out3)
+        pc_ip = m.group(1) if m else None
+    # ultimo registro com sonda ao roteador; para modelo/WAN prefere o mais
+    # recente que tenha UPnP com modelo (uma sonda isolada pode falhar)
+    rp = {}
+    rp_model = {}
+    for r in reversed(recs):
+        if r.get("router"):
+            if not rp:
+                rp = r["router"]
+            if (r["router"].get("upnp") or {}).get("modelName"):
+                rp_model = r["router"]
+                break
+    upnp = (rp_model or rp).get("upnp") or {}
+    web = (rp_model or rp).get("web") or {}
+    txt_brand = " ".join(str(x) for x in [upnp.get("manufacturer"), upnp.get("modelName"),
+                                          upnp.get("friendlyName"), rp.get("vendor")] if x).upper()
+    if "MERCUSYS" in txt_brand:
+        suggested_brand = "mercusys_su"
+    elif "TP-LINK" in txt_brand or "TPLINK" in txt_brand:
+        suggested_brand = "tplink_su"
+    elif "HUAWEI" in txt_brand:
+        suggested_brand = "huawei"
+    else:
+        suggested_brand = None
+    neighbors = []
+    for line in _run_text(["ip", "neigh", "show", "dev", iface]).splitlines():
+        m = re.match(r"(\d+\.\d+\.\d+\.\d+)\s+dev\s+\S+\s+(?:lladdr\s+(\S+)\s+)?(\w+)", line)
+        if m:
+            neighbors.append({"ip": m.group(1), "mac": m.group(2) or "", "state": m.group(3)})
+    neighbors.sort(key=lambda x: [int(p) if p.isdigit() else p for p in x["ip"].split(".")])
+    ssid = last.get("ssid")
+    if not ssid:
+        m = re.search(r"^\s*SSID: (.+)$", _run_text(["iw", "dev", iface, "link"]), re.M)
+        ssid = m.group(1).strip() if m else None
+    return {"gateway_ip": gw, "ssid": ssid, "iface": iface,
+            "pc_ip": pc_ip, "mac_current": mac_cur, "mac_permanent": mac_perm,
+            "gateway_mac": rp.get("mac"), "gateway_vendor": rp.get("vendor"),
+            "router_model": upnp.get("modelName") or upnp.get("friendlyName"),
+            "wan_ip": upnp.get("external_ip"), "wan_uptime_s": upnp.get("uptime_s"),
+            "clients_count": len(web.get("clients") or []),
+            "dhcp_count": len(web.get("dhcp_clients") or []),
+            "neighbors": neighbors[:32],
+            "suggested_brand": suggested_brand,
+            "provider": _detect_provider(last)}
+
+
+def _settings_view():
+    base = _base_router_cfg()
+    eff = router_mod.load_effective_router_cfg(base)
+    settings_path, secrets_path = router_mod.settings_paths()
+    stored = _read_json_safe(settings_path)
+    st = router_mod.password_status(base)
+    secrets_raw = _read_json_safe(secrets_path)
+    secrets_mode = None
+    try:
+        secrets_mode = oct(secrets_path.stat().st_mode & 0o777)[2:]
+    except OSError:
+        pass
+    return {
+        "configured": settings_path.exists(),
+        "brand": eff.get("brand", "auto"),
+        "gateway_ip": stored.get("gateway_ip", ""),
+        "username": eff.get("username", "admin"),
+        "web_enabled": bool(eff.get("web_enabled", True)),
+        "upnp_enabled": bool(eff.get("upnp_enabled", True)),
+        "snmp_enabled": bool(eff.get("snmp_enabled", False)),
+        "router_interval_s": int(eff.get("router_interval_s") or 300),
+        "has_password": st["has_password"],
+        "password_source": st["source"],
+        "has_snmp_community": st["has_snmp_community"],
+        "secrets_encrypted": bool(secrets_raw.get("_v") == 2),
+        "secrets_mode": secrets_mode,
+        "secrets_protected": secrets_mode == "600",
+        "provider": stored.get("provider", ""),
+        "model": stored.get("model", ""),
+        "presets": [{"id": k, "label": v["label"], "web_client": v["web_client"],
+                     "hint": v["hint"]} for k, v in router_mod.BRANDS.items()],
+        "detected": _detected_info(),
+    }
+
+
+def _clean_settings_body(body):
+    """Valida o corpo do wizard; devolve (settings_dict, secrets_updates)."""
+    if not isinstance(body, dict):
+        raise ValueError("corpo JSON invalido")
+    out = {}
+    brand = body.get("brand")
+    if brand is not None:
+        if brand not in router_mod.BRANDS:
+            raise ValueError(f"marca invalida: {brand!r}")
+        out["brand"] = brand
+    if "gateway_ip" in body:
+        gw = str(body.get("gateway_ip") or "").strip()
+        if gw and not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", gw):
+            raise ValueError("gateway_ip invalido")
+        out["gateway_ip"] = gw
+    if "username" in body:
+        out["username"] = str(body.get("username") or "admin")[:64]
+    if "provider" in body:
+        out["provider"] = str(body.get("provider") or "")[:128]
+    if "model" in body:
+        out["model"] = str(body.get("model") or "")[:128]
+    for k in ("web_enabled", "upnp_enabled", "snmp_enabled"):
+        if k in body:
+            out[k] = bool(body[k])
+    if "router_interval_s" in body:
+        try:
+            iv = int(body["router_interval_s"])
+        except (TypeError, ValueError):
+            raise ValueError("router_interval_s invalido")
+        out["router_interval_s"] = min(max(iv, 30), 86400)
+    secrets_upd = {}
+    if body.get("password"):
+        secrets_upd["web_password"] = str(body["password"])[:256]
+    if body.get("clear_password"):
+        secrets_upd["web_password"] = None
+    if body.get("snmp_community"):
+        secrets_upd["snmp_community"] = str(body["snmp_community"])[:128]
+    if body.get("clear_snmp_community"):
+        secrets_upd["snmp_community"] = None
+    return out, secrets_upd
+
+
+def _save_settings(body):
+    clean, secrets_upd = _clean_settings_body(body)
+    settings_path, secrets_path = router_mod.settings_paths()
+    settings = _read_json_safe(settings_path)
+    settings.update(clean)
+    settings["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    _write_json_atomic(settings_path, settings)
+    if secrets_upd:
+        secrets = _read_json_safe(secrets_path)
+        for k, v in secrets_upd.items():
+            if v is None:
+                secrets.pop(k, None)
+            else:
+                secrets[k] = v
+        _write_json_atomic(secrets_path, router_mod.encrypt_secrets(secrets), mode=0o600)
+    return _settings_view()
+
+
+def _test_summary(rp):
+    u = rp.get("upnp") or {}
+    w = rp.get("web") or {}
+    s = rp.get("snmp") or {}
+    h = rp.get("http") or {}
+    return {
+        "gateway_ip": rp.get("gateway_ip"), "brand": rp.get("brand"),
+        "mac": rp.get("mac"), "vendor": rp.get("vendor"),
+        "skipped_probe": rp.get("skipped"),
+        "http": {"status": h.get("status"), "title": h.get("title"), "error": h.get("error")},
+        "upnp": {"found": u.get("found"), "model": u.get("modelName") or u.get("friendlyName"),
+                 "external_ip": u.get("external_ip"), "uptime_s": u.get("uptime_s"),
+                 "error": u.get("error")},
+        "web": {"authenticated": w.get("authenticated"), "error": w.get("error"),
+                "skipped": w.get("skipped"), "auth_status": w.get("auth_status"),
+                "sys_log_count": w.get("sys_log_count"),
+                "clients": len(w.get("clients") or []),
+                "dhcp_clients": len(w.get("dhcp_clients") or [])},
+        "snmp": {"sysDescr": (str(s.get("sysDescr") or "")[:120] or None),
+                 "error": s.get("error"), "skipped": s.get("skipped")},
+    }
+
+
+def _run_settings_test(body):
+    eff = router_mod.load_effective_router_cfg(_base_router_cfg())
+    if isinstance(body, dict) and body:
+        clean, secrets_upd = _clean_settings_body(body)
+        eff.update(clean)
+        if secrets_upd.get("web_password"):
+            eff["_web_password"] = secrets_upd["web_password"]
+        if secrets_upd.get("snmp_community"):
+            eff["snmp_community"] = secrets_upd["snmp_community"]
+    detected = _detected_info()
+    gw = str(eff.get("gateway_ip") or detected.get("gateway_ip") or "")
+    if not gw:
+        raise ValueError("gateway nao detectado; informe o IP do roteador")
+    rp = router_mod.probe_router(gw, detected.get("iface"), eff)
+    return _test_summary(rp)
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "netmonitor-web/1.0"
+
+    def log_message(self, fmt, *args):  # silencioso (journal ficaria poluido)
+        pass
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path, ctype):
+        try:
+            data = Path(path).read_bytes()
+        except OSError:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):  # noqa: N802
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        qs = parse_qs(u.query)
+        try:
+            if path == "/" or path == "/index.html":
+                self._file(BASE / "dashboard.html", "text/html; charset=utf-8"); return
+            if path == "/favicon.ico":
+                self.send_response(204); self.end_headers(); return
+            if path == "/api/settings":
+                self._json(_settings_view()); return
+            if path == "/api/latest":
+                recs = load_all()
+                if not recs:
+                    self._json({"error": "sem dados"}); return
+                last = recs[-1]
+                d = rec_dt(last)
+                age = (datetime.now().astimezone() - d).total_seconds() if d else None
+                self._json({"record": slim(last), "raw_ts": last.get("ts"),
+                            "age_s": round(age, 1) if age is not None else None,
+                            "total": len(recs), "first_ts": recs[0].get("ts_local"),
+                            "service": service_active()}); return
+            if path == "/api/data":
+                recs = load_all()
+                filt = filter_recs(recs, qs)
+                shown = downsample(filt)
+                self._json({"count_total": len(filt), "count_shown": len(shown),
+                            "downsampled": len(shown) < len(filt),
+                            "records": [slim(r) for r in shown],
+                            "first": filt[0].get("ts_local") if filt else None,
+                            "last": filt[-1].get("ts_local") if filt else None}); return
+            if path == "/api/stats":
+                recs = filter_recs(load_all(), qs)
+                by_hour = {}
+                for h in range(24):
+                    by_hour[str(h)] = report_mod.stats([r for r in recs if r.get("hour") == h])
+                self._json({"n": len(recs), "hours": by_hour,
+                            "overall": report_mod.stats(recs),
+                            "first": recs[0].get("ts_local") if recs else None,
+                            "last": recs[-1].get("ts_local") if recs else None}); return
+            if path == "/api/findings":
+                recs = load_all()
+                bundle = report_mod.build(recs)
+                self._json({"findings": collect_findings(recs),
+                            "verdict": {"title": bundle["title"], "body": bundle["body"],
+                                        "evidence": bundle["evidence"]},
+                            "records": len(recs),
+                            "generated_at": datetime.now().astimezone().isoformat(timespec="seconds")}); return
+            if path == "/api/router":
+                recs = load_all()
+                for r in reversed(recs):
+                    if r.get("router"):
+                        self._json({"router": r["router"], "sampled_at": r.get("ts_local"),
+                                    "gateway_ip": r["router"].get("gateway_ip")})
+                        return
+                self._json({"router": None}); return
+            if path == "/api/routerlog":
+                n = min(int(qs.get("lines", ["50"])[0] or 50), 200)
+                with SYSLOG_LOCK:
+                    lines = list(SYSLOG_LINES)[-n:]
+                    state = dict(SYSLOG_STATE)
+                self._json({"listening": state["listening"], "error": state["error"],
+                            "count": state["count"], "last_at": state["last_at"],
+                            "port": SYSLOG_PORT, "lines": lines}); return
+            if path == "/api/log":
+                n = min(int(qs.get("lines", ["120"])[0] or 120), 500)
+                p = LOGS / "agent.log"
+                lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[-n:] if p.exists() else []
+                self._json({"lines": lines}); return
+            if path == "/api/snapshots":
+                out = []
+                if SNAPSHOTS.exists():
+                    for d in sorted(SNAPSHOTS.iterdir(), key=lambda x: x.name, reverse=True):
+                        if d.is_dir():
+                            out.append({"name": d.name,
+                                        "mtime": datetime.fromtimestamp(d.stat().st_mtime).astimezone().isoformat(timespec="seconds"),
+                                        "files": sorted(f.name for f in d.iterdir() if f.is_file())})
+                self._json({"snapshots": out}); return
+            if path.startswith("/snapshots/"):
+                rel = path[len("/snapshots/"):]
+                target = (SNAPSHOTS / rel).resolve()
+                if SNAPSHOTS.resolve() not in target.parents or not target.is_file():
+                    self.send_response(404); self.end_headers(); return
+                ctype = "application/json; charset=utf-8" if target.suffix == ".json" else "text/plain; charset=utf-8"
+                self._file(target, ctype); return
+            self._json({"error": "rota nao encontrada", "path": path}, code=404)
+        except BrokenPipeError:
+            pass
+        except Exception as e:  # noqa: BLE001
+            try:
+                self._json({"error": f"{type(e).__name__}: {e}"}, code=500)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+    def do_POST(self):  # noqa: N802
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        if path not in ("/api/settings", "/api/settings/test"):
+            self._json({"error": "rota nao encontrada", "path": path}, code=404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 65536:
+                self._json({"error": "corpo grande demais"}, code=413)
+                return
+            raw = self.rfile.read(length) if length else b"{}"
+            body = json.loads(raw.decode(errors="replace") or "{}")
+        except Exception as e:  # noqa: BLE001
+            self._json({"error": f"JSON invalido: {e}"}, code=400)
+            return
+        try:
+            if path == "/api/settings":
+                self._json(_save_settings(body))
+            else:
+                self._json({"ok": True, "result": _run_settings_test(body)})
+        except ValueError as e:
+            self._json({"error": str(e)}, code=400)
+        except Exception as e:  # noqa: BLE001
+            self._json({"error": f"{type(e).__name__}: {e}"}, code=500)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1] if __doc__ else "")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--syslog-port", type=int, default=SYSLOG_PORT,
+                    help="porta UDP do coletor syslog do roteador (0 desliga)")
+    args = ap.parse_args()
+    if args.syslog_port:
+        threading.Thread(target=_syslog_loop, args=(args.syslog_port,), daemon=True).start()
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"netmonitor-web em http://{args.host}:{args.port}/ "
+          f"(syslog do roteador: UDP {args.syslog_port or 'desligado'})", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

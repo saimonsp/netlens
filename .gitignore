@@ -1,0 +1,9 @@
+# dados coletados, logs, relatorios e segredos NUNCA entram no repositorio
+data/
+logs/
+snapshots/
+reports/
+__pycache__/
+*.pyc
+*.tmp
+router-password

@@ -1,0 +1,14 @@
+[Unit]
+Description=NetLens - agente coletor (raio-X da sua internet)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__PROJECT_DIR__
+ExecStart=/usr/bin/python3 __PROJECT_DIR__/netmonitor.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
