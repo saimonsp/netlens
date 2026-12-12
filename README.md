@@ -21,6 +21,7 @@ PC ──WiFi──▶ roteador 192.168.3.1 ──▶ CRAVNET (172.31.38.x, CGNA
 ```bash
 git clone <url-do-seu-fork> netmonitor && cd netmonitor
 ./install.sh            # instala os 2 serviços systemd de usuário (sem sudo)
+./start.sh              # liga agente + dashboard sob demanda (./start.sh stop para)
 # ou, sem systemd:  python3 netmonitor.py   (coletor)  +  python3 dashboard.py  (web)
 ```
 
