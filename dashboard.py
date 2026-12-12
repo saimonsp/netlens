@@ -630,6 +630,7 @@ def _settings_view():
         "secrets_protected": secrets_mode == "600",
         "provider": stored.get("provider", ""),
         "model": stored.get("model", ""),
+        "provider_url": stored.get("provider_url", ""),
         "presets": [{"id": k, "label": v["label"], "web_client": v["web_client"],
                      "hint": v["hint"]} for k, v in router_mod.BRANDS.items()],
         "detected": _detected_info(),
@@ -655,6 +656,11 @@ def _clean_settings_body(body):
         out["username"] = str(body.get("username") or "admin")[:64]
     if "provider" in body:
         out["provider"] = str(body.get("provider") or "")[:128]
+    if "provider_url" in body:
+        u = str(body.get("provider_url") or "").strip()[:300]
+        if u and not re.match(r"https?://", u):
+            raise ValueError("provider_url deve comecar com http:// ou https://")
+        out["provider_url"] = u
     if "model" in body:
         out["model"] = str(body.get("model") or "")[:128]
     for k in ("web_enabled", "upnp_enabled", "snmp_enabled"):
@@ -736,6 +742,185 @@ def _run_settings_test(body):
     return _test_summary(rp)
 
 
+# ---------------------------------------------------------------- ticket do provedor
+def _ticket_summary():
+    recs = load_all()
+    bundle = report_mod.build(recs)
+    ps = bundle["period_stats"]
+
+    def slim(s):
+        return {"n": s.get("n_samples"),
+                "gateway_p95": (s.get("gateway_ms") or {}).get("p95"),
+                "external_p95": (s.get("ext_ms") or {}).get("p95"),
+                "beyond_p95": (s.get("beyond_gw_ms") or {}).get("p95"),
+                "signal_mean": (s.get("signal_dbm") or {}).get("mean"),
+                "retry_mean": (s.get("retry_ratio") or {}).get("mean"),
+                "dl_mean": (s.get("dl_mbps") or {}).get("mean"),
+                "ul_mean": (s.get("ul_mbps") or {}).get("mean")}
+
+    rp = {}
+    last_anom = None
+    for r in reversed(recs):
+        if r.get("router"):
+            if not rp:
+                rp = r["router"]
+            # prefere o registro mais recente com clientes (uma sonda pode falhar neles)
+            w = (r["router"].get("web") or {})
+            if w.get("clients"):
+                rp = r["router"]
+                if last_anom is not None:
+                    break
+        if last_anom is None and r.get("anomaly"):
+            last_anom = {"ts": r.get("ts_local"), "flags": r.get("flags") or []}
+        if rp and last_anom and (rp.get("web") or {}).get("clients"):
+            break
+    up = rp.get("upnp") or {}
+    web = rp.get("web") or {}
+    settings = _read_json_safe(BASE / "data" / "settings.json")
+    snaps = []
+    if SNAPSHOTS.exists():
+        for d in sorted(SNAPSHOTS.iterdir(), key=lambda x: x.name, reverse=True)[:5]:
+            if d.is_dir():
+                snaps.append({"name": d.name,
+                              "has_syslog": (d / "router_web_syslog.txt").exists()})
+    evid = []
+    if ps["tarde-problema 15-18"]["n_samples"] >= 20:
+        evid.append("relatorio comparativo tarde x manha (report.html/report.md)")
+    if snaps:
+        evid.append(f"{len(snaps)} snapshot(s) de anomalia (MTR/traceroute, journal, throughput)")
+    if any(s["has_syslog"] for s in snaps):
+        evid.append("log interno do roteador (router_web_syslog.txt nos snapshots)")
+    if web.get("authenticated"):
+        evid.append("dados do roteador via web (log interno, DHCP e clientes Wi-Fi)")
+    if up.get("found"):
+        evid.append("dados UPnP do roteador (modelo, IP WAN, uptime, trafego)")
+    return {
+        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "provider": settings.get("provider") or bundle.get("provider") or "seu provedor",
+        "provider_url": settings.get("provider_url") or "",
+        "samples": len(recs), "first_day": bundle["first_day"], "last_day": bundle["last_day"],
+        "verdict_title": bundle["title"], "verdict_body": bundle["body"],
+        "evidence": bundle["evidence"],
+        "periods": {"tarde": slim(ps["tarde-problema 15-18"]),
+                    "manha": slim(ps["manha 08-12"])},
+        "last_anomaly": last_anom,
+        "router_model": settings.get("model") or up.get("modelName") or up.get("friendlyName"),
+        "router_wan": up.get("external_ip"), "router_uptime_s": up.get("uptime_s"),
+        "clients_count": len(web.get("clients") or []),
+        "dhcp_count": len(web.get("dhcp_clients") or []),
+        "sys_log_count": web.get("sys_log_count"),
+        "evidences": evid, "snapshots": snaps,
+    }
+
+
+def _ticket_text(summary, client):
+    t = summary["periods"]["tarde"]
+    m = summary["periods"]["manha"]
+    f = report_mod.fmt
+    freq = client.get("freq") or "todos os dias"
+    when = client.get("when") or "por volta das 16h"
+    lines = [f"Assunto: lentidão recorrente {freq} {when} — evidências de diagnóstico anexas", ""]
+    who = " · ".join(x for x in [client.get("name"), client.get("address"), client.get("phone")] if x)
+    if who:
+        lines.append(f"Cliente: {who}")
+    if client.get("protocol"):
+        lines.append(f"Protocolo anterior: {client['protocol']}")
+    lines.append(f"Provedor: {summary['provider']}")
+    if summary.get("router_model"):
+        lines.append(f"Roteador: {summary['router_model']}")
+    lines.append("")
+    lines.append("Problema: lentidão acentuada (páginas e serviços lentos) sem queda total do link, repetindo no horário acima.")
+    la = summary.get("last_anomaly")
+    if la:
+        lines.append(f"Última ocorrência registrada pelo monitoramento: {la.get('ts')} ({', '.join(la.get('flags') or [])})")
+    lines.append("")
+    lines.append("Veredito do diagnóstico local (NetLens):")
+    lines.append(summary["verdict_title"])
+    lines.append(summary["verdict_body"])
+    lines.append("")
+    lines.append("Números (p95 = 95% das medições; tarde 15–18h vs manhã):")
+    lines.append(f"- Tempo até meu roteador (1º salto): tarde {f(t['gateway_p95'])} ms vs manhã {f(m['gateway_p95'])} ms")
+    lines.append(f"- Tempo até a internet: tarde {f(t['external_p95'])} ms vs manhã {f(m['external_p95'])} ms")
+    lines.append(f"- Latência além do roteador: tarde {f(t['beyond_p95'])} ms")
+    retry_t = f"{t['retry_mean'] * 100:.0f}%" if t.get("retry_mean") is not None else "—"
+    lines.append(f"- Sinal Wi-Fi médio na tarde: {f(t['signal_mean'])} dBm · reenvios (retries): {retry_t}")
+    lines.append(f"- Download médio medido: tarde {f(t['dl_mean'], 1)} Mbps vs manhã {f(m['dl_mean'], 1)} Mbps")
+    if summary.get("router_wan"):
+        uptxt = f"{summary['router_uptime_s'] // 60} min" if summary.get("router_uptime_s") is not None else "—"
+        lines.append(f"- Roteador: WAN {summary['router_wan']}, ligado há {uptxt}, {summary['clients_count']} clientes Wi-Fi")
+    lines.append("")
+    tried = client.get("tried") or []
+    if tried:
+        lines.append("Já tentei: " + "; ".join(tried) + ".")
+        lines.append("")
+    lines.append("Peço, por favor: (1) verificar saturação/congestionamento do meu link e do CGNAT nesse horário; (2) conferir registros de queda e níveis ópticos (se aplicável); (3) informar a causa raiz e as providências. Seguem em anexo relatório completo, séries de medição e snapshots do horário (MTR/traceroute, log do roteador e testes de velocidade).")
+    lines.append("")
+    lines.append(f"Gerado automaticamente pelo NetLens em {summary['generated_at']} a partir de {summary['samples']} medições ({summary['first_day']} a {summary['last_day']}).")
+    return "\n".join(lines) + "\n"
+
+
+def _ticket_summary_md(summary):
+    t = summary["periods"]["tarde"]
+    m = summary["periods"]["manha"]
+    f = report_mod.fmt
+    lines = [f"# Resumo de evidências — NetLens ({summary['generated_at']})", "",
+             f"Provedor: {summary['provider']} · Amostras: {summary['samples']} ({summary['first_day']} a {summary['last_day']})", "",
+             f"## {summary['verdict_title']}", summary["verdict_body"], "",
+             "## Números (tarde 15–18h vs manhã)", "",
+             "| métrica | tarde | manhã |", "|---|---|---|",
+             f"| gateway p95 (ms) | {f(t['gateway_p95'])} | {f(m['gateway_p95'])} |",
+             f"| externo p95 (ms) | {f(t['external_p95'])} | {f(m['external_p95'])} |",
+             f"| além do gateway p95 (ms) | {f(t['beyond_p95'])} | {f(m['beyond_p95'])} |",
+             f"| sinal Wi-Fi médio (dBm) | {f(t['signal_mean'])} | {f(m['signal_mean'])} |",
+             f"| retries médio | {f(t['retry_mean'] * 100 if t['retry_mean'] is not None else None)}% | {f(m['retry_mean'] * 100 if m['retry_mean'] is not None else None)}% |",
+             f"| download médio (Mbps) | {f(t['dl_mean'], 1)} | {f(m['dl_mean'], 1)} |", "",
+             "## Evidências no pacote", ""]
+    lines += [f"- {e}" for e in summary["evidence"]]
+    lines += ["", "## Anexos incluídos", ""]
+    lines += [f"- snapshots/{s['name']}/" for s in summary["snapshots"]]
+    lines += ["- relatorio/report.html e report.md", "- medicoes/*.csv (séries recentes)", "- diagnostico.txt"]
+    return "\n".join(lines) + "\n"
+
+
+def _diagnostico_txt():
+    parts = [f"netmonitor diagnostico — {datetime.now().astimezone().isoformat(timespec='seconds')}",
+             f"host: {socket.gethostname()}", "", "== ip route ==",
+             _run_text(["ip", "route"]).strip(), "", "== ip addr ==",
+             _run_text(["ip", "-br", "addr"]).strip()]
+    return "\n".join(parts) + "\n"
+
+
+def _ticket_zip(client):
+    import io
+    import zipfile
+    summary = _ticket_summary()
+    try:
+        report_mod.generate()
+    except Exception:  # noqa: BLE001
+        pass
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("chamado.md", _ticket_text(summary, client))
+        z.writestr("resumo-evidencias.md", _ticket_summary_md(summary))
+        for name in ("report.html", "report.md"):
+            p = report_mod.REPORTS / name
+            if p.exists():
+                z.write(p, f"relatorio/{name}")
+        for p in sorted(DATA.glob("metrics-*.csv"))[-3:]:
+            z.write(p, f"medicoes/{p.name}")
+        total = 0
+        if SNAPSHOTS.exists():
+            dirs = sorted((d for d in SNAPSHOTS.iterdir() if d.is_dir()),
+                          key=lambda x: x.name, reverse=True)[:3]
+            for d in dirs:
+                for f in sorted(d.iterdir()):
+                    if f.is_file() and f.stat().st_size <= 3_000_000 and total <= 30_000_000:
+                        z.write(f, f"snapshots/{d.name}/{f.name}")
+                        total += f.stat().st_size
+        z.writestr("diagnostico.txt", _diagnostico_txt())
+    return buf.getvalue(), summary
+
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "netmonitor-web/1.0"
@@ -773,6 +958,33 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(BASE / "dashboard.html", "text/html; charset=utf-8"); return
             if path == "/favicon.ico":
                 self.send_response(204); self.end_headers(); return
+            if path == "/api/ticket":
+                self._json(_ticket_summary()); return
+            if path == "/api/ticket.zip":
+                client = {
+                    "name": (qs.get("nome") or [""])[0],
+                    "address": (qs.get("endereco") or [""])[0],
+                    "phone": (qs.get("telefone") or [""])[0],
+                    "protocol": (qs.get("protocolo") or [""])[0],
+                    "freq": (qs.get("freq") or [""])[0],
+                    "when": (qs.get("horario") or [""])[0],
+                    "tried": [x for x in ((qs.get("tentativas") or [""])[0].split(",")) if x],
+                }
+                data, _summary = _ticket_zip(client)
+                fname = "netlens-chamado-" + datetime.now().strftime("%Y%m%d-%H%M") + ".zip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if path == "/relatorio":
+                try:
+                    report_mod.generate()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._file(report_mod.REPORTS / "report.html", "text/html; charset=utf-8"); return
             if path == "/api/settings":
                 self._json(_settings_view()); return
             if path == "/api/latest":
@@ -862,7 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         path = unquote(u.path)
-        if path not in ("/api/settings", "/api/settings/test"):
+        if path not in ("/api/settings", "/api/settings/test", "/api/ticket/text"):
             self._json({"error": "rota nao encontrada", "path": path}, code=404)
             return
         try:
@@ -878,6 +1090,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/settings":
                 self._json(_save_settings(body))
+            elif path == "/api/ticket/text":
+                client = {k: body.get(k) for k in ("name", "address", "phone", "protocol", "freq", "when")}
+                client["tried"] = body.get("tried") or []
+                self._json({"text": _ticket_text(_ticket_summary(), client)})
             else:
                 self._json({"ok": True, "result": _run_settings_test(body)})
         except ValueError as e:

@@ -136,6 +136,21 @@
   .wchecks { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:12px; font-size:13px; color:#cfe0f2; }
   .wbtns { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
   .wbtns #wizResult { color:#bcd7ff; }
+  .pathwrap { position:relative; }
+  .travel { position:absolute; width:14px; height:14px; border-radius:50%; background:#4da3ff; box-shadow:0 0 14px rgba(77,163,255,.9); z-index:3; pointer-events:none; transition:left .7s ease, top .7s ease, background .3s; transform:translate(-50%,-50%); }
+  .travel.bad { background:#ff6b57; box-shadow:0 0 18px rgba(255,107,87,.95); }
+  .travel.warn { background:#ffb84d; box-shadow:0 0 16px rgba(255,184,77,.9); }
+  .seg { transition:transform .35s ease, box-shadow .35s ease, border-color .35s ease; }
+  .seg.focus { transform:scale(1.035); z-index:2; }
+  .seg.bad.focus { box-shadow:0 0 0 2px rgba(255,107,87,.85), 0 0 34px rgba(255,107,87,.5); }
+  .seg.warn.focus { box-shadow:0 0 0 2px rgba(255,184,77,.7), 0 0 26px rgba(255,184,77,.35); }
+  .seg.ok.focus { box-shadow:0 0 0 2px rgba(52,211,153,.55), 0 0 22px rgba(52,211,153,.3); }
+  @keyframes badgeBounce { 0%,100% { transform:translateY(0); } 50% { transform:translateY(3px); } }
+  .seg.bad .badge { animation:badgeBounce 1.6s ease-in-out infinite; }
+  .arrow.hot { color:#ff6b57; text-shadow:0 0 14px rgba(255,107,87,.9); animation:badgeBounce 1.2s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .seg.bad .badge, .arrow.hot { animation:none; } .travel { transition:none; } .seg.focus { transform:none; } }
+  .heroaactions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:16px; }
+  .tickettext { width:100%; min-height:230px; background:#0c1628; border:1px solid #33527d; color:#dce8f7; border-radius:10px; padding:12px 14px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; }
   .tabs { display:flex; flex-wrap:wrap; gap:8px; }
   .tabs button { cursor:pointer; border:1px solid #2b4166; background:#101b30; color:#9db9d9; border-radius:999px; padding:8px 18px; font-size:13.5px; font-weight:700; transition:all .15s; }
   .tabs button:hover { color:#eaf2ff; border-color:#33527d; }
@@ -176,6 +191,7 @@
   <section class="hero" id="heroCard" data-tab="overview">
     <h1 id="heroTitle">Analisando a conexão…</h1>
     <p class="explain" id="heroExplain"></p>
+    <div class="pathwrap"><div class="travel" id="travelDot"></div>
     <div class="path" id="pathDiagram">
       <div class="seg" id="seg1">
         <span class="badge">PROBLEMA AQUI</span>
@@ -184,7 +200,7 @@
         <div class="status" id="seg1Status"></div>
         <div class="note" id="seg1Note"></div>
       </div>
-      <div class="arrow">→</div>
+      <div class="arrow" id="arrow1">→</div>
       <div class="seg" id="seg2">
         <span class="badge">PROBLEMA AQUI</span>
         <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="18" height="9" rx="2"/><path d="M7 10V4M17 10V4"/><circle cx="7.5" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/></svg>2 · Roteador → provedor (CRAVNET)</div>
@@ -192,7 +208,7 @@
         <div class="status" id="seg2Status"></div>
         <div class="note" id="seg2Note"></div>
       </div>
-      <div class="arrow">→</div>
+      <div class="arrow" id="arrow2">→</div>
       <div class="seg" id="seg3">
         <span class="badge">PROBLEMA AQUI</span>
         <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>3 · Provedor → internet</div>
@@ -201,10 +217,48 @@
         <div class="note" id="seg3Note"></div>
       </div>
     </div>
+    </div>
     <div class="nextstep" id="heroNext" style="display:none"></div>
+    <div class="heroaactions">
+      <button class="plain" id="btnTicket" style="background:linear-gradient(180deg,#2b6cb0,#1d4e89);color:#fff;border-color:#2b6cb0;font-weight:800;padding:10px 18px">Abrir chamado no provedor</button>
+      <button class="plain" id="btnReport" style="padding:10px 16px">Ver relatório completo</button>
+      <span class="muted">O assistente monta o texto e o pacote de evidências para anexar ao chamado.</span>
+    </div>
   </section>
 
   <!-- ===== AGORA ===== -->
+  <section class="card" id="ticketPanel" data-tab="overview" hidden>
+    <h2>Abrir chamado no provedor — assistente</h2>
+    <p class="sub">Resumo montado a partir das evidências já coletadas. Complete seus dados, revise o texto e baixe o pacote para anexar (ou cole o texto no site/app do provedor).</p>
+    <div id="ticketSummary" class="sysbox" style="margin:0 0 14px">carregando resumo…</div>
+    <div class="wgrid">
+      <div class="wfield"><label>Seu nome</label><input id="tkName" placeholder="nome do titular da conta"></div>
+      <div class="wfield"><label>Endereço / Cidade / UF</label><input id="tkAddress" placeholder="rua, número, bairro, cidade/UF"></div>
+      <div class="wfield"><label>Telefone / WhatsApp</label><input id="tkPhone" placeholder="(00) 00000-0000"></div>
+      <div class="wfield"><label>Protocolo anterior (se houver)</label><input id="tkProtocol" placeholder="opcional"></div>
+      <div class="wfield"><label>Desde quando acontece?</label><select id="tkFreq"><option>todos os dias</option><option>em dias úteis</option><option>alguns dias</option><option>de forma aleatória</option></select></div>
+      <div class="wfield"><label>Horário do problema</label><input id="tkWhen" value="por volta das 16h"></div>
+    </div>
+    <div class="wchecks" style="margin-top:12px">
+      <span class="muted" style="font-size:12px;font-weight:700">JÁ TENTEI:</span>
+      <label class="chk"><input type="checkbox" class="tkTried" value="reiniciei modem/roteador"> reiniciei modem/roteador</label>
+      <label class="chk"><input type="checkbox" class="tkTried" value="testei cabo Ethernet"> testei cabo Ethernet</label>
+      <label class="chk"><input type="checkbox" class="tkTried" value="testei outro dispositivo/rede"> testei outro dispositivo/rede</label>
+      <label class="chk"><input type="checkbox" class="tkTried" value="comparei Wi-Fi x cabo"> comparei Wi-Fi x cabo</label>
+    </div>
+    <div id="ticketChecklist" class="muted" style="margin:12px 0;white-space:pre-line"></div>
+    <label style="display:block;font-size:12px;font-weight:700;color:#8fa6bd;margin-bottom:6px">TEXTO DO CHAMADO (editável — atualiza com os campos acima)</label>
+    <textarea class="tickettext" id="ticketText">carregando…</textarea>
+    <div class="wbtns">
+      <button class="plain" id="btnTicketCopy" style="background:linear-gradient(180deg,#2b6cb0,#1d4e89);color:#fff;border-color:#2b6cb0;font-weight:800">Copiar texto</button>
+      <a id="btnTicketZip" class="plain" style="text-decoration:none;display:inline-block" href="#" download>Baixar pacote .zip de evidências</a>
+      <a id="btnTicketSite" class="plain" style="text-decoration:none;display:none" href="#" target="_blank" rel="noopener">Abrir site do provedor</a>
+      <button class="plain" id="btnTicketClose">Fechar</button>
+      <span class="muted" id="ticketStatus"></span>
+    </div>
+    <p class="muted">O pacote .zip contém: texto do chamado (<code>chamado.md</code>), resumo das evidências, relatório completo (HTML/MD), CSVs recentes das medições e os snapshots mais recentes do horário (MTR/traceroute, log do roteador, throughput).</p>
+  </section>
+
   <section class="now" id="nowCards" data-tab="overview"></section>
 
   <!-- ===== FILTROS (compactos) ===== -->
@@ -271,6 +325,7 @@
         <div class="wfield"><label>IP do roteador (vazio = automático)</label><input id="wizGateway" placeholder="ex.: 192.168.1.1"></div>
         <div class="wfield"><label>Provedor (detectado automaticamente — ajuste se precisar)</label><input id="wizProvider" placeholder="ex.: CRAVNET"></div>
         <div class="wfield"><label>Modelo do roteador (detectado via UPnP quando possível)</label><input id="wizModel" placeholder="ex.: MR30G"></div>
+        <div class="wfield"><label>URL de suporte/abertura de chamado (opcional)</label><input id="wizProviderUrl" type="url" placeholder="https://suporte.do-provedor/..."></div>
         <div class="wfield"><label>Usuário web</label><input id="wizUser" value="admin"></div>
         <div class="wfield"><label>Senha da página web (vazio = manter a salva)</label><input id="wizPass" type="password" autocomplete="new-password" placeholder="••••••••"></div>
         <div class="wfield"><label>Comunidade SNMP (só se você habilitou SNMP no roteador)</label><input id="wizCommunity" type="password" placeholder="vazio = manter"></div>
@@ -602,6 +657,7 @@ function renderHero(stats, latest) {
       : age <= 180 ? `coletando (medição há ${fmt(Math.round(age/60))} min)` : `medições paradas há ${fmt(Math.round(age/60))} min`;
     pill.className = "pill" + (age <= 30 ? "" : age <= 180 ? " warn" : " bad");
   }
+  updateSpotlight();
 }
 function renderProofsAndSteps() {
   const f = state.findings ? state.findings.findings : [];
@@ -926,6 +982,8 @@ async function loadSettings() {
     if (!s.configured && d.suggested_brand) sel.value = d.suggested_brand;
     $("wizProvider").value = s.provider || (d.provider && d.provider.suggested_name) || "";
     $("wizModel").value = s.model || d.router_model || "";
+    $("wizProviderUrl").value = s.provider_url || "";
+    PROVIDER_URL = s.provider_url || "";
     const pv = d.provider || {};
     const ptrTxt = Object.entries(pv.ptrs || {}).slice(0, 3).map(([ip, h]) => `${ip} → ${h}`).join(" · ");
     const neighTxt = (d.neighbors || []).slice(0, 6).map(n => n.ip).join(", ");
@@ -954,6 +1012,7 @@ function wizPayload() {
     gateway_ip: $("wizGateway").value.trim(),
     provider: $("wizProvider").value.trim(),
     model: $("wizModel").value.trim(),
+    provider_url: $("wizProviderUrl").value.trim(),
     username: $("wizUser").value.trim(),
     upnp_enabled: $("wizUpnp").checked,
     web_enabled: $("wizWeb").checked,
@@ -1006,7 +1065,10 @@ function initialTab() {
 }
 function setTab(name) {
   ACTIVE_TAB = name;
-  document.querySelectorAll("[data-tab]").forEach(el => { el.hidden = el.dataset.tab !== name; });
+  document.querySelectorAll("[data-tab]").forEach(el => {
+    if (el.id === "ticketPanel") { if (name !== "overview") el.hidden = true; return; }
+    el.hidden = el.dataset.tab !== name;
+  });
   document.querySelectorAll("[data-tabbtn]").forEach(b => b.classList.toggle("active", b.dataset.tabbtn === name));
   if (name === "router") { drawWifi(); refreshRouter(); }
   if (name === "logs") { refreshLogs(); }
@@ -1065,6 +1127,127 @@ function renderLogs() {
 ["logSource", "logLevel", "logLimit"].forEach(id => $(id).addEventListener("change", renderLogs));
 $("logSearch").addEventListener("input", renderLogs);
 
+/* ---------- spotlight: foco alternando no trecho com problema ---------- */
+let SPOT = { idx: 0, timer: null, list: [] };
+let PROVIDER_URL = "";
+function positionTravel(seg) {
+  const dot = $("travelDot");
+  if (!dot || !seg) return;
+  dot.style.left = (seg.offsetLeft + seg.offsetWidth / 2) + "px";
+  dot.style.top = (seg.offsetTop - 2) + "px";
+}
+function updateSpotlight() {
+  const segs = [$("seg1"), $("seg2"), $("seg3")];
+  if (!segs[0]) return;
+  let list = segs.map((s, i) => s.classList.contains("bad") ? i : -1).filter(i => i >= 0);
+  if (!list.length) list = segs.map((s, i) => s.classList.contains("warn") ? i : -1).filter(i => i >= 0);
+  if (!list.length) list = [0, 1, 2];
+  SPOT.list = list;
+  if (SPOT.idx >= list.length) SPOT.idx = 0;
+  const cur = list[SPOT.idx];
+  segs.forEach((s, i) => s.classList.toggle("focus", i === cur));
+  const dot = $("travelDot");
+  if (dot) {
+    dot.className = "travel" + (segs[cur].classList.contains("bad") ? " bad" : segs[cur].classList.contains("warn") ? " warn" : "");
+    positionTravel(segs[cur]);
+  }
+  const a1 = $("arrow1"), a2 = $("arrow2");
+  if (a1) a1.classList.toggle("hot", segs[1].classList.contains("bad") || segs[1].classList.contains("warn"));
+  if (a2) a2.classList.toggle("hot", segs[2].classList.contains("bad") || segs[2].classList.contains("warn"));
+}
+function startSpotlight() {
+  if (SPOT.timer) return;
+  updateSpotlight();
+  SPOT.timer = setInterval(() => {
+    SPOT.idx = (SPOT.idx + 1) % Math.max(SPOT.list.length, 1);
+    updateSpotlight();
+  }, 2800);
+}
+
+/* ---------- assistente de chamado ao provedor ---------- */
+function tkFields() {
+  return {
+    name: $("tkName").value.trim(), address: $("tkAddress").value.trim(),
+    phone: $("tkPhone").value.trim(), protocol: $("tkProtocol").value.trim(),
+    freq: $("tkFreq").value, when: $("tkWhen").value.trim(),
+    tried: [...document.querySelectorAll(".tkTried:checked")].map(x => x.value),
+  };
+}
+function saveTkLocal() {
+  try { localStorage.setItem("netlens.ticket", JSON.stringify(tkFields())); } catch (e) { /* sem storage */ }
+}
+function loadTkLocal() {
+  try {
+    const d = JSON.parse(localStorage.getItem("netlens.ticket") || "{}");
+    if (d.name) $("tkName").value = d.name;
+    if (d.address) $("tkAddress").value = d.address;
+    if (d.phone) $("tkPhone").value = d.phone;
+    if (d.protocol) $("tkProtocol").value = d.protocol;
+    if (d.freq) $("tkFreq").value = d.freq;
+    if (d.when) $("tkWhen").value = d.when;
+    if (Array.isArray(d.tried)) document.querySelectorAll(".tkTried").forEach(x => { x.checked = d.tried.includes(x.value); });
+  } catch (e) { /* sem storage */ }
+}
+async function refreshTicketText() {
+  const f = tkFields();
+  saveTkLocal();
+  try {
+    const r = await fetch("/api/ticket/text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+    const d = await r.json();
+    if (r.ok && d.text) $("ticketText").value = d.text;
+  } catch (e) { /* mantem o texto anterior */ }
+  const qs = new URLSearchParams({
+    nome: f.name, endereco: f.address, telefone: f.phone, protocolo: f.protocol,
+    freq: f.freq, horario: f.when, tentativas: f.tried.join(","),
+  });
+  $("btnTicketZip").href = "/api/ticket.zip?" + qs.toString();
+}
+let tkDebounce = null;
+function tkChanged() {
+  clearTimeout(tkDebounce);
+  tkDebounce = setTimeout(refreshTicketText, 400);
+}
+async function openTicket() {
+  const p = $("ticketPanel");
+  p.hidden = false;
+  loadTkLocal();
+  $("ticketSummary").textContent = "carregando resumo…";
+  try {
+    const s = await getJSON("/api/ticket");
+    const t = (s.periods || {}).tarde || {};
+    const fmtMs = v => v == null ? "—" : Math.round(v) + " ms";
+    $("ticketSummary").innerHTML =
+      `<b>${esc(s.verdict_title || "")}</b><br>` +
+      `Provedor: <b>${esc(s.provider || "—")}</b> · ${esc(s.samples || 0)} medições (${esc(s.first_day || "—")} a ${esc(s.last_day || "—")})<br>` +
+      `Tarde 15–18h: gateway p95 ${esc(fmtMs(t.gateway_p95))} · externo p95 ${esc(fmtMs(t.external_p95))} · sinal ${esc(t.signal_mean != null ? Math.round(t.signal_mean) + " dBm" : "—")} · retries ${esc(t.retry_mean != null ? Math.round(t.retry_mean * 100) + "%" : "—")} · download ${esc(t.dl_mean != null ? Number(t.dl_mean).toFixed(1) + " Mbps" : "—")}<br>` +
+      `Roteador: ${esc(s.router_model || "—")}${s.router_wan ? ` · WAN ${esc(s.router_wan)}` : ""}${s.router_uptime_s != null ? ` · ligado há ${esc(Math.round(s.router_uptime_s / 60))} min` : ""} · ${esc(s.clients_count || 0)} clientes`;
+    $("ticketChecklist").textContent = "Evidências disponíveis para anexar:\n" + (s.evidences || []).map(x => "✓ " + x).join("\n");
+    if (s.provider_url) { const a = $("btnTicketSite"); a.href = s.provider_url; a.style.display = ""; }
+  } catch (e) {
+    $("ticketSummary").textContent = "Erro ao montar o resumo: " + e.message;
+  }
+  await refreshTicketText();
+  p.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("btnTicket").addEventListener("click", openTicket);
+$("btnTicketClose").addEventListener("click", () => { $("ticketPanel").hidden = true; });
+$("btnReport").addEventListener("click", () => window.open("/relatorio", "_blank"));
+$("btnTicketCopy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("ticketText").value);
+    $("ticketStatus").textContent = "Texto copiado.";
+  } catch (e) {
+    $("ticketText").select();
+    document.execCommand("copy");
+    $("ticketStatus").textContent = "Texto copiado (alternativo).";
+  }
+});
+["tkName", "tkAddress", "tkPhone", "tkProtocol", "tkFreq", "tkWhen"].forEach(id => {
+  $(id).addEventListener("input", tkChanged);
+  $(id).addEventListener("change", tkChanged);
+});
+document.querySelectorAll(".tkTried").forEach(x => x.addEventListener("change", tkChanged));
+
 /* ---------- eventos ---------- */
 document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("[data-preset]").forEach(x => x.classList.remove("active"));
@@ -1085,13 +1268,15 @@ $("btnApply").addEventListener("click", () => {
 $("chkAnomaly").addEventListener("change", refresh);
 ["chkProv", "chkLog"].forEach(id => $(id).addEventListener("change", drawLatency));
 $("wifiDetails").addEventListener("toggle", () => requestAnimationFrame(drawWifi));
-window.addEventListener("resize", () => { drawLatency(); drawWifi(); });
+window.addEventListener("resize", () => { drawLatency(); drawWifi(); updateSpotlight(); });
 bindHover("chLatency", "tipLatency", "hoverLat");
 bindHover("chWifi", "tipWifi", "hoverWifi");
 
 /* init */
 (function init() {
   setTab(initialTab());
+  startSpotlight();
+  if (location.hash.includes("chamado")) openTicket();
   const now = new Date();
   $("inpFrom").value = localInputValue(new Date(now.getFullYear(), now.getMonth(), now.getDate())).slice(0, 16);
   $("inpTo").value = localInputValue(now).slice(0, 16);
