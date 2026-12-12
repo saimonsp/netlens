@@ -1,0 +1,16 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compila todos os modulos
+        run: python3 -m py_compile router.py netmonitor.py dashboard.py report.py
+      - name: Smoke tests (offline, sem segredos)
+        run: python3 tests/smoke_test.py
+      - name: Sintaxe do instalador
+        run: bash -n install.sh
