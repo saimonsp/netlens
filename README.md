@@ -76,6 +76,7 @@ com dias de coleta:
 | `config.json` | intervalos, janela intensa (15:30–18:30) e limiares de anomalia |
 | `netmonitor.service` / `netmonitor-web.service` | templates systemd (placeholders substituídos pelo `install.sh`) |
 | `install.sh` | instala e liga os serviços de usuário na máquina atual |
+| `STATUS.md` | ponto de retomada: estado atual, arquitetura, segredos e pendências |
 | `data/settings.json` / `data/secrets.json` | configuração do wizard (marca/IP/toggles) e segredos (`0600`, gitignored) |
 | `dashboard.py` + `dashboard.html` | página web **ao vivo** em http://127.0.0.1:8787 (gráficos, filtros, problemas identificados) |
 | `netmonitor-web.service` | unit do dashboard (também `enabled`, automático no boot) |
