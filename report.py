@@ -247,7 +247,7 @@ def write_reports(bundle):
                      f"<td>{fmt(s['tx_bitrate']['p50'])}</td><td>{fmt(s['dl_mbps']['mean'], 1)}</td>"
                      f"<td>{fmt(s['ul_mbps']['mean'], 1)}</td><td>{fmt(s['dns_gw_ms']['mean'])}</td></tr>\n")
     doc = f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<title>netmonitor — lentidão ~16h ({provider})</title>
+<title>NetLens — raio-X da sua internet | lentidão ~16h ({provider})</title>
 <style>body{{font-family:sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222}}
 table{{border-collapse:collapse;margin:12px 0}}td,th{{border:1px solid #ccc;padding:4px 8px;font-size:13px}}
 th{{background:#eaf2f8}} .veredito{{background:#fdf2e9;border-left:6px solid #c0392b;padding:12px 16px}}
