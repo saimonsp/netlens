@@ -349,6 +349,9 @@
         <div class="wfield"><label>IP do roteador (vazio = automático)</label><input id="wizGateway" placeholder="ex.: 192.168.1.1"></div>
         <div class="wfield"><label>Provedor (detectado automaticamente — ajuste se precisar)</label><input id="wizProvider" placeholder="ex.: CRAVNET"></div>
         <div class="wfield"><label>Modelo do roteador (detectado via UPnP quando possível)</label><input id="wizModel" placeholder="ex.: MR30G"></div>
+        <div class="wfield"><label>ID desta residência (para o painel NOC)</label><input id="wizResidence" placeholder="ex.: casa-cliente-001"></div>
+        <div class="wfield"><label>URL central NetLens (opcional — outra instância)</label><input id="wizCentralUrl" type="url" placeholder="http://192.168.1.10:8787"></div>
+        <div class="wfield"><label>Token de ingestão (modo central/instância, segredo)</label><input id="wizIngestToken" type="password" autocomplete="new-password" placeholder="vazio = manter"><span class="muted" id="wizIngestState"></span></div>
         <div class="wfield"><label>URL de suporte/abertura de chamado (opcional)</label><input id="wizProviderUrl" type="url" placeholder="https://suporte.do-provedor/..."></div>
         <div class="wfield"><label>WhatsApp do suporte (DDI+DDD+número, do provedor)</label><input id="wizWhatsapp" inputmode="tel" placeholder="ex.: 5511999999999"></div>
         <div class="wfield"><label>URL do webhook do provedor (segredo — salva criptografada)</label><input id="wizWebhookUrl" type="password" autocomplete="new-password" placeholder="https://... (vazio = manter)"><span class="muted" id="wizWebhookState"></span></div>
@@ -364,11 +367,13 @@
         <label class="chk"><input type="checkbox" id="wizClearPass"> remover senha salva</label>
         <label class="chk"><input type="checkbox" id="wizWebhookEnabled"> disparar webhook automaticamente a cada snapshot de anomalia</label>
         <label class="chk"><input type="checkbox" id="wizClearWebhook"> remover webhook salvo</label>
+        <label class="chk"><input type="checkbox" id="wizClearIngestToken"> remover token de ingestão salvo</label>
       </div>
       <div id="wizHint" class="muted" style="white-space:pre-line;margin:10px 0 0"></div>
       <div class="wbtns">
         <button class="plain" id="btnWizTest">Testar conexão</button>
         <button class="plain" id="btnWizSave" style="background:linear-gradient(180deg,#2b6cb0,#1d4e89);color:#fff;border-color:#2b6cb0">Salvar configuração</button>
+        <button class="plain" id="btnIngestGen">Gerar token de ingestão</button>
         <span class="muted" id="wizResult"></span>
       </div>
     </div>
@@ -436,6 +441,14 @@
     </div>
     <div class="tablewrap"><table id="logTable"></table></div>
   </section>
+
+  <details class="more" data-tab="logs">
+    <summary>NOC-lite — residências (modo central)</summary>
+    <div class="inner">
+      <p class="muted" id="nocSummary">Configure o token de ingestão na aba Configuração para receber eventos de outras instâncias NetLens.</p>
+      <div class="tablewrap"><table id="nocTable"></table></div>
+    </div>
+  </details>
 
   <details class="more" data-tab="logs">
     <summary>Snapshots (evidências completas)</summary>
@@ -1052,6 +1065,9 @@ async function loadSettings() {
     WHATSAPP_NUMBER = s.whatsapp || "";
     $("wizWebhookEnabled").checked = !!s.webhook_enabled;
     $("wizWebhookState").textContent = s.has_webhook_url ? `webhook salvo (${s.webhook_host || "configurado"})` : "nenhum webhook salvo";
+    $("wizResidence").value = s.residence_id || "";
+    $("wizCentralUrl").value = s.central_url || "";
+    $("wizIngestState").textContent = s.has_ingest_token ? "token configurado — este painel recebe ingestão" : "sem token — ingestão desativada";
     const pv = d.provider || {};
     const ptrTxt = Object.entries(pv.ptrs || {}).slice(0, 3).map(([ip, h]) => `${ip} → ${h}`).join(" · ");
     const neighTxt = (d.neighbors || []).slice(0, 6).map(n => n.ip).join(", ");
@@ -1085,6 +1101,10 @@ function wizPayload() {
     webhook_enabled: $("wizWebhookEnabled").checked,
     webhook_url: $("wizWebhookUrl").value.trim() || undefined,
     clear_webhook_url: $("wizClearWebhook").checked,
+    residence_id: $("wizResidence").value.trim(),
+    central_url: $("wizCentralUrl").value.trim(),
+    ingest_token: $("wizIngestToken").value || undefined,
+    clear_ingest_token: $("wizClearIngestToken").checked,
     username: $("wizUser").value.trim(),
     upnp_enabled: $("wizUpnp").checked,
     web_enabled: $("wizWeb").checked,
@@ -1103,6 +1123,7 @@ async function wizSave() {
     if (!r.ok) throw new Error(d.error || r.status);
     $("wizPass").value = ""; $("wizCommunity").value = ""; $("wizClearPass").checked = false;
     $("wizWebhookUrl").value = ""; $("wizClearWebhook").checked = false;
+    $("wizIngestToken").value = ""; $("wizClearIngestToken").checked = false;
     $("wizResult").textContent = "Salvo. Vale a partir da próxima sondagem ao roteador (até o intervalo configurado).";
     loadSettings();
   } catch (e) { $("wizResult").textContent = "Erro ao salvar: " + e.message; }
@@ -1174,6 +1195,7 @@ async function refreshLogs() {
   }).catch(() => {}));
   await Promise.all(jobs);
   renderLogs();
+  refreshNoc();
 }
 function renderLogs() {
   const src = $("logSource").value, lvl = $("logLevel").value;
@@ -1197,6 +1219,34 @@ function renderLogs() {
   $("logTable").innerHTML = html + (shown ? "" : '<tr><td colspan="4">Nenhuma linha com esses filtros.</td></tr>');
   $("logCount").textContent = `${shown} exibidas · ${total} no filtro`;
 }
+async function refreshNoc() {
+  try {
+    const d = await getJSON("/api/noc");
+    const el = $("nocSummary");
+    if (!el) return;
+    if (!d.configured) {
+      el.textContent = "Modo central não configurado: gere um token na aba Configuração para receber eventos de outras instâncias NetLens.";
+      $("nocTable").innerHTML = "";
+      return;
+    }
+    el.textContent = `${d.total_events} evento(s) de ${d.residences.length} residência(s)`;
+    let html = "<tr><th>Residência</th><th>Provedor</th><th>Último evento</th><th>Gateway</th><th>Flags</th><th>Snapshot</th></tr>";
+    (d.residences || []).forEach(r => {
+      html += `<tr><td style="text-align:left"><b>${esc(r.residence_id)}</b></td><td style="text-align:left">${esc(r.provider || "—")}</td><td style="text-align:left">${esc(r.last_seen || "—")}</td><td>${r.last_gateway_avg_ms != null ? esc(Math.round(r.last_gateway_avg_ms)) + " ms" : "—"}</td><td class="flags">${esc((r.last_flags || []).join(", "))}</td><td style="text-align:left">${esc(r.last_snapshot || "—")}</td></tr>`;
+    });
+    $("nocTable").innerHTML = html + (d.residences.length ? "" : '<tr><td colspan="6">Nenhum evento recebido ainda. Nas instâncias, configure URL central + token (aba Configuração).</td></tr>');
+  } catch (e) { /* NOC opcional */ }
+}
+$("btnIngestGen").addEventListener("click", async () => {
+  $("wizResult").textContent = "gerando token…";
+  try {
+    const r = await fetch("/api/settings/ingest-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("wizResult").textContent = "Token gerado (copie agora — não será exibido de novo): " + d.token;
+    loadSettings();
+  } catch (e) { $("wizResult").textContent = "Erro ao gerar token: " + e.message; }
+});
 ["logSource", "logLevel", "logLimit"].forEach(id => $(id).addEventListener("change", renderLogs));
 $("logSearch").addEventListener("input", renderLogs);
 

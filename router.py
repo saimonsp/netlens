@@ -779,6 +779,18 @@ def _web_read_blocks(gw_ip, body_blocks):
     return _parse_mer_blocks(dec)
 
 
+def web_logout_current():
+    """Encerra a sessao web cacheada (evita acumular sessoes a cada restart)."""
+    token = _WEB_STATE.get("token")
+    gw = _WEB_STATE.get("gw")
+    if token and gw:
+        try:
+            _web_call(gw, "POST", f"/?code=11&asyn=0&id={_enc_para(token)}", body="", timeout=5.0)
+        except Exception:  # noqa: BLE001
+            pass
+    _WEB_STATE.update(token=None, key=None, iv=None, seq=None)
+
+
 def web_probe(gw_ip, password_file):
     """Sonda web autenticada (somente leitura). Nunca registra a senha."""
     out = {}
@@ -800,10 +812,18 @@ def web_probe(gw_ip, password_file):
             else:
                 _WEB_STATE.update(token=None, key=None, iv=None)
         except Exception:  # noqa: BLE001
-            _WEB_STATE.update(token=None, key=None, iv=None)
+            pass  # timeout transitório: mantém o token p/ não criar sessões novas à toa
     if syslog_txt is None:
-        login = _web_login(gw_ip, password_file)
+        try:
+            login = _web_login(gw_ip, password_file)
+        except Exception as e:  # noqa: BLE001 - timeout vira cooldown, sem martelar o web do roteador
+            _WEB_STATE["auth_fail_until"] = time.monotonic() + 600
+            _timings["total_ms"] = int((time.monotonic() - _t0) * 1000)
+            return {"error": f"timeout/erro no login web ({type(e).__name__}); nova tentativa em ~10 min",
+                    "cooldown_s": 600, "timings": _timings}
         if not login.get("ok"):
+            _timings["total_ms"] = int((time.monotonic() - _t0) * 1000)
+            login["timings"] = _timings
             return login
         out.update({k: v for k, v in login.items() if k != "ok"})
         try:
@@ -960,15 +980,17 @@ def settings_paths():
     return BASE / "data" / "settings.json", BASE / "data" / "secrets.json"
 
 
-def send_ticket_webhook(url, payload, timeout=8.0):
+def send_ticket_webhook(url, payload, timeout=8.0, headers=None):
     """POST JSON do chamado para o webhook do provedor (somente leitura de rede).
     Nunca ecoa a URL completa (pode conter token) nos erros."""
     if not url:
         return {"ok": False, "error": "webhook nao configurado"}
     body = json.dumps(payload, ensure_ascii=False).encode()
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json",
-        "User-Agent": "netmonitor-router/1.0 (webhook de chamado, somente envio iniciado pelo usuario/agente)"})
+    hdrs = {"Content-Type": "application/json",
+            "User-Agent": "netmonitor-router/1.0 (webhook de chamado, somente envio iniciado pelo usuario/agente)"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=body, method="POST", headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             txt = resp.read(2048).decode(errors="replace")
@@ -985,7 +1007,8 @@ def password_status(base_cfg=None):
     if secrets.get("web_password"):
         return {"has_password": True, "source": "secrets",
                 "has_snmp_community": bool(secrets.get("snmp_community")),
-                "has_webhook_url": bool(secrets.get("webhook_url"))}
+                "has_webhook_url": bool(secrets.get("webhook_url")),
+                "has_ingest_token": bool(secrets.get("ingest_token"))}
     legacy = Path(str((base_cfg or {}).get(
         "web_password_file", "~/.config/netmonitor/router-password"))).expanduser()
     try:
@@ -994,7 +1017,8 @@ def password_status(base_cfg=None):
         has = False
     return {"has_password": bool(has), "source": "legacy" if has else "none",
             "has_snmp_community": bool(secrets.get("snmp_community")),
-            "has_webhook_url": bool(secrets.get("webhook_url"))}
+            "has_webhook_url": bool(secrets.get("webhook_url")),
+            "has_ingest_token": bool(secrets.get("ingest_token"))}
 
 
 def load_effective_router_cfg(base_cfg=None):
@@ -1006,13 +1030,14 @@ def load_effective_router_cfg(base_cfg=None):
     brand = settings.get("brand") or cfg.get("brand") or "auto"
     cfg["brand"] = brand if brand in BRANDS else "auto"
     for k in ("gateway_ip", "username", "web_enabled", "upnp_enabled", "http_enabled",
-              "snmp_enabled", "router_interval_s", "webhook_enabled"):
+              "snmp_enabled", "router_interval_s", "webhook_enabled", "central_url", "residence_id"):
         if k in settings:
             cfg[k] = settings[k]
     cfg.setdefault("username", "admin")
     cfg["snmp_community"] = (secrets.get("snmp_community")
                              or cfg.get("snmp_community") or "")
     cfg["webhook_url"] = secrets.get("webhook_url") or ""
+    cfg["ingest_token"] = secrets.get("ingest_token") or ""
     pw = secrets.get("web_password") or ""
     if not pw:
         legacy = Path(str(cfg.get("web_password_file",

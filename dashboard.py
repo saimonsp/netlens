@@ -650,6 +650,9 @@ def _settings_view():
         "webhook_enabled": bool(eff.get("webhook_enabled", False)),
         "has_webhook_url": bool(st.get("has_webhook_url")),
         "webhook_host": _host_only(eff.get("webhook_url") or ""),
+        "residence_id": stored.get("residence_id", ""),
+        "central_url": stored.get("central_url", ""),
+        "has_ingest_token": bool(st.get("has_ingest_token")),
         "presets": [{"id": k, "label": v["label"], "web_client": v["web_client"],
                      "hint": v["hint"]} for k, v in router_mod.BRANDS.items()],
         "detected": _detected_info(),
@@ -680,6 +683,13 @@ def _clean_settings_body(body):
         if u and not re.match(r"https?://", u):
             raise ValueError("provider_url deve comecar com http:// ou https://")
         out["provider_url"] = u
+    if "residence_id" in body:
+        out["residence_id"] = str(body.get("residence_id") or "")[:64]
+    if "central_url" in body:
+        cu = str(body.get("central_url") or "").strip()[:300]
+        if cu and not re.match(r"https?://", cu):
+            raise ValueError("central_url deve comecar com http:// ou https://")
+        out["central_url"] = cu
     if "model" in body:
         out["model"] = str(body.get("model") or "")[:128]
     if "whatsapp" in body:
@@ -714,6 +724,10 @@ def _clean_settings_body(body):
         secrets_upd["webhook_url"] = u
     if body.get("clear_webhook_url"):
         secrets_upd["webhook_url"] = None
+    if body.get("ingest_token"):
+        secrets_upd["ingest_token"] = str(body["ingest_token"])[:128]
+    if body.get("clear_ingest_token"):
+        secrets_upd["ingest_token"] = None
     return out, secrets_upd
 
 
@@ -1001,6 +1015,49 @@ def _ticket_zip(client):
     return buf.getvalue(), summary
 
 
+# ---------------------------------------------------------------- NOC-lite (ingestao)
+def _noc_events_path():
+    return DATA / "noc-events.jsonl"
+
+
+def _noc_summary():
+    path = _noc_events_path()
+    events = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-500:]:
+            line = line.strip()
+            if line:
+                try:
+                    events.append(json.loads(line))
+                except Exception:  # noqa: BLE001
+                    continue
+    by_res = {}
+    for ev in events:
+        rid = str(ev.get("residence_id") or ev.get("host") or ev.get("source_ip") or "desconhecida")
+        cur = by_res.setdefault(rid, {"residence_id": rid, "events": 0})
+        cur["events"] += 1
+        cur["last_seen"] = ev.get("received_at") or cur.get("last_seen")
+        cur["provider"] = ev.get("provider") or cur.get("provider")
+        cur["last_event"] = ev.get("event") or cur.get("last_event")
+        cur["last_flags"] = ev.get("flags") or cur.get("last_flags")
+        cur["last_snapshot"] = ev.get("snapshot") or cur.get("last_snapshot")
+        gw = (ev.get("gateway") or {}).get("avg_ms")
+        if gw is not None:
+            cur["last_gateway_avg_ms"] = gw
+    residences = sorted(by_res.values(), key=lambda x: x.get("last_seen") or "", reverse=True)
+    return {"configured": bool(router_mod.decrypt_secrets().get("ingest_token")),
+            "total_events": len(events), "residences": residences}
+
+
+def _ingest_token_generate():
+    tok = base64.urlsafe_b64encode(os.urandom(18)).decode().rstrip("=")
+    secrets = router_mod.decrypt_secrets()
+    secrets["ingest_token"] = tok
+    _sp, secrets_path = router_mod.settings_paths()
+    _write_json_atomic(secrets_path, router_mod.encrypt_secrets(secrets), mode=0o600)
+    return tok
+
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "netmonitor-web/1.0"
@@ -1038,6 +1095,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(BASE / "dashboard.html", "text/html; charset=utf-8"); return
             if path == "/favicon.ico":
                 self.send_response(204); self.end_headers(); return
+            if path == "/api/noc":
+                self._json(_noc_summary()); return
             if path == "/api/ticket":
                 self._json(_ticket_summary()); return
             if path == "/api/ticket.zip":
@@ -1161,7 +1220,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         path = unquote(u.path)
-        if path not in ("/api/settings", "/api/settings/test", "/api/ticket/text", "/api/ticket/webhook"):
+        if path not in ("/api/settings", "/api/settings/test", "/api/ticket/text", "/api/ticket/webhook",
+                        "/api/ingest", "/api/settings/ingest-token"):
             self._json({"error": "rota nao encontrada", "path": path}, code=404)
             return
         try:
@@ -1201,6 +1261,26 @@ class Handler(BaseHTTPRequestHandler):
                     res = router_mod.send_ticket_webhook(url, payload)
                     self._json({"ok": bool(res.get("ok")), "status": res.get("status"),
                                 "error": res.get("error")})
+            elif path == "/api/settings/ingest-token":
+                tok = _ingest_token_generate()
+                self._json({"ok": True, "token": tok, "has_ingest_token": True})
+            elif path == "/api/ingest":
+                expected = router_mod.decrypt_secrets().get("ingest_token") or ""
+                if not expected:
+                    self._json({"error": "ingestao nao configurada neste painel (defina o token na aba Configuracao)"}, code=503)
+                elif self.headers.get("X-NetLens-Token") != expected:
+                    self._json({"error": "token invalido"}, code=401)
+                elif not isinstance(body, dict):
+                    self._json({"error": "evento invalido"}, code=400)
+                else:
+                    rec = {"received_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                           "source_ip": self.client_address[0]}
+                    rec.update(body)
+                    p = _noc_events_path()
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    with open(p, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    self._json({"ok": True})
             else:
                 self._json({"ok": True, "result": _run_settings_test(body)})
         except ValueError as e:

@@ -115,9 +115,10 @@ mas aparece em segundos no NetLens, com retries e sinal por minuto.
 - Em ONTs de provedor com gerência bloqueada (ex.: Huawei de algumas redes),
   valem UPnP + medições segmentadas — que já isolam o trecho; log interno
   depende de liberação do acesso web/SNMP pelo provedor.
-- Integração direta com ACS/TR-069, API/webhook para o CRM e painel NOC
-  multi-residências estão no roadmap — o piloto começa pelo **pacote**
-  padronizado, sem depender dessas integrações.
+- Webhook de saída (provedor/central) e ingestão NOC-lite multi-residências
+  já existem; integração com ACS/TR-069 (via API do provedor) e painel NOC
+  completo estão no roadmap — o piloto começa pelo **pacote** padronizado,
+  sem depender dessas integrações.
 
 ## Próximo passo
 

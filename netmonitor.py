@@ -454,8 +454,6 @@ def _notify_snapshot_webhook(cfg, record, sdir):
     try:
         import router as router_mod  # noqa: PLC0415
         eff = router_mod.load_effective_router_cfg(cfg.get("router") or {})
-        if not (eff.get("webhook_enabled") and eff.get("webhook_url")):
-            return
         settings = router_mod._read_json_file(BASE / "data" / "settings.json")
         payload = {
             "event": "netlens.anomaly_snapshot",
@@ -467,9 +465,16 @@ def _notify_snapshot_webhook(cfg, record, sdir):
             "external": {k: (record.get("ext_1111") or {}).get(k) for k in ("avg_ms", "loss_pct")},
             "wifi": {k: (record.get("wifi") or {}).get(k) for k in ("ssid", "signal_dbm", "retry_ratio_delta")},
             "router": {k: (record.get("router") or {}).get(k) for k in ("gateway_ip", "mac", "vendor")},
+            "residence_id": settings.get("residence_id") or os.uname().nodename,
         }
-        res = router_mod.send_ticket_webhook(eff["webhook_url"], payload, timeout=8.0)
-        log(f"webhook do snapshot: ok={res.get('ok')} status={res.get('status')} erro={res.get('error')}")
+        if eff.get("webhook_enabled") and eff.get("webhook_url"):
+            res = router_mod.send_ticket_webhook(eff["webhook_url"], payload, timeout=8.0)
+            log(f"webhook do snapshot: ok={res.get('ok')} status={res.get('status')} erro={res.get('error')}")
+        if eff.get("central_url") and eff.get("ingest_token"):
+            res2 = router_mod.send_ticket_webhook(
+                eff["central_url"].rstrip("/") + "/api/ingest", payload, timeout=8.0,
+                headers={"X-NetLens-Token": eff["ingest_token"]})
+            log(f"ingestao central: ok={res2.get('ok')} status={res2.get('status')} erro={res2.get('error')}")
     except Exception as e:  # noqa: BLE001
         log(f"webhook do snapshot falhou (segue coletando): {e}")
 
@@ -826,6 +831,11 @@ class Agent:
                      else self.cfg["fast_interval_s"])
             wait = max(0.5, iv - (time.monotonic() - t0))
             STOP.wait(wait)
+        try:
+            import router as _router_mod  # noqa: PLC0415
+            _router_mod.web_logout_current()
+        except Exception:  # noqa: BLE001
+            pass
         log("netmonitor encerrado (sinal recebido)")
         self._maybe_report(force=True)
 
