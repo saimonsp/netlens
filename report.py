@@ -199,14 +199,21 @@ def build(records):
     title, body, ev = verdict(period_stats)
     period = records[0].get("ts", "?")[:10] if records else "sem-dados"
     last = records[-1].get("ts", "?")[:10] if records else "?"
+    counts = {}
+    for r in records:
+        k = r.get("connection_type") or (
+            "ethernet" if str(r.get("iface") or "").startswith(("enp", "eth", "eno", "enx"))
+            else "wifi" if str(r.get("iface") or "").startswith(("wl", "wlan")) else "other")
+        counts[k] = counts.get(k, 0) + 1
+    conn_mix = ", ".join(f"{k} n={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])) or "—"
     return {"records": records, "hour_stats": hour_stats, "period_stats": period_stats,
             "title": title, "body": body, "evidence": ev, "first_day": period, "last_day": last,
-            "provider": _provider_name()}
+            "provider": _provider_name(), "connection_mix": conn_mix}
 
 
 def _bar_row(label, value, maxv, unit=""):
     width = 0 if (value is None or maxv in (None, 0)) else min(100.0, value / maxv * 100)
-    color = "#c0392b" if (value is not None and maxv and value / maxv > 0.8) else "#2471a3"
+    color = "#ff6b57" if (value is not None and maxv and value / maxv > 0.8) else "#4da3ff"
     return (f'<tr><td>{html.escape(label)}</td><td style="width:45%">'
             f'<div style="background:{color};color:#fff;font-size:11px;'
             f'width:{width:.1f}%;min-width:26px;padding:1px 4px;border-radius:3px">'
@@ -248,11 +255,12 @@ def write_reports(bundle):
                      f"<td>{fmt(s['ul_mbps']['mean'], 1)}</td><td>{fmt(s['dns_gw_ms']['mean'])}</td></tr>\n")
     doc = f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>NetLens — raio-X da sua internet | lentidão ~16h ({provider})</title>
-<style>body{{font-family:sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222}}
-table{{border-collapse:collapse;margin:12px 0}}td,th{{border:1px solid #ccc;padding:4px 8px;font-size:13px}}
-th{{background:#eaf2f8}} .veredito{{background:#fdf2e9;border-left:6px solid #c0392b;padding:12px 16px}}
-code{{background:#eee;padding:1px 4px}}</style></head><body>
-<h1>Investigação de lentidão (~16h) — base {bundle['first_day']} a {bundle['last_day']}</h1>
+<style>:root{{color-scheme:dark}}body{{font-family:sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;background:#081020;color:#e8eff9}}
+table{{border-collapse:collapse;margin:12px 0}}td,th{{border:1px solid #263b63;padding:4px 8px;font-size:13px;color:#dce8f7}}
+th{{background:#16294a;color:#bcd7ff}} .veredito{{background:rgba(255,107,87,.12);border-left:6px solid #ff6b57;padding:12px 16px;border-radius:8px}}
+code{{background:#0c1628;color:#a9d3ff;padding:1px 4px}} a{{color:#6cb2ff}}</style></head><body>
+<h1>NetLens — Investigação de lentidão (~16h) — base {bundle['first_day']} a {bundle['last_day']}</h1>
+<p>Conexões no período: {html.escape(bundle.get('connection_mix') or '—')}</p>
 <div class="veredito"><h2>{html.escape(bundle['title'])}</h2><p>{html.escape(bundle['body'])}</p>
 <ul>{ev_html}</ul></div>
 <h2>Períodos (p95 de ping em ms)</h2>
@@ -277,6 +285,7 @@ Gateway bom + externo ruim = problema além do roteador (provedor). Detalhes em
     md = f"""# Investigação de lentidão diária ~16h — evidências (provedor {provider})
 
 Período dos dados: {bundle['first_day']} a {bundle['last_day']} (fuso America/Sao_Paulo).
+Conexões no período: {bundle.get('connection_mix') or '—'}.
 Coleta automática a cada 5-15s com ping segmentado PC→roteador→provedor→internet,
 MTR/traceroute, estatísticas WiFi (sinal/bitrate/retries), throughput e DNS.
 

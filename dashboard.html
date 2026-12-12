@@ -129,6 +129,14 @@
   .rerr { font-size:12.5px; color:#ffd9a0; background:rgba(255,184,77,.12); border:1px solid rgba(217,119,6,.45); border-radius:9px; padding:10px 13px; line-height:1.55; margin:0 0 10px; }
   .sysbox { font-size:12.5px; color:#bfe0ff; background:rgba(77,163,255,.10); border:1px solid rgba(77,163,255,.35); border-radius:9px; padding:10px 13px; line-height:1.55; margin:12px 0 0; }
   .sysbox code { color:#eaf4ff; word-break:break-word; }
+  .helpgrid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:10px 0 6px; }
+  @media (max-width:780px){ .helpgrid { grid-template-columns:1fr; } }
+  .shot { margin:0; }
+  .shotwrap { position:relative; border:1px solid #263b63; border-radius:10px; overflow:hidden; box-shadow:0 6px 22px rgba(0,0,0,.35); }
+  .shotwrap img { width:100%; display:block; }
+  .pin { position:absolute; width:22px; height:22px; border-radius:50%; background:#ff6b57; color:#fff; font-weight:800; font-size:12px; display:flex; align-items:center; justify-content:center; box-shadow:0 0 10px rgba(255,107,87,.8); transform:translate(-50%,-50%); z-index:2; }
+  .pin.inline { position:static; display:inline-flex; width:18px; height:18px; font-size:11px; vertical-align:-4px; margin:0 2px; transform:none; }
+  .shot figcaption { font-size:12.5px; color:#9db9d9; margin-top:6px; line-height:1.55; }
   .wgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px 14px; }
   .wfield label { display:block; font-size:11.5px; font-weight:700; color:#8fa6bd; margin-bottom:4px; }
   .wfield input, .wfield select { width:100%; background:#0c1628; border:1px solid #33527d; color:#e8eff9; border-radius:8px; padding:8px 10px; font-size:13px; }
@@ -191,11 +199,12 @@
   <section class="hero" id="heroCard" data-tab="overview">
     <h1 id="heroTitle">Analisando a conexão…</h1>
     <p class="explain" id="heroExplain"></p>
+    <div id="connBadge" class="muted" style="margin:-8px 0 14px;font-size:13px"></div>
     <div class="pathwrap"><div class="travel" id="travelDot"></div>
     <div class="path" id="pathDiagram">
       <div class="seg" id="seg1">
         <span class="badge">PROBLEMA AQUI</span>
-        <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>1 · Computador → roteador (Wi-Fi)</div>
+        <div class="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="seg1WhereText">1 · Computador → roteador (Wi-Fi)</span></div>
         <div class="metric" id="seg1Val">—</div>
         <div class="status" id="seg1Status"></div>
         <div class="note" id="seg1Note"></div>
@@ -247,12 +256,27 @@
       <label class="chk"><input type="checkbox" class="tkTried" value="comparei Wi-Fi x cabo"> comparei Wi-Fi x cabo</label>
     </div>
     <div id="ticketChecklist" class="muted" style="margin:12px 0;white-space:pre-line"></div>
+    <div id="tkWhatsappHelp" class="sysbox" style="margin:0 0 12px">
+      <b>Atendimento por WhatsApp?</b> 1) Configure o número do suporte na aba <b>Configuração</b>.
+      2) Toque em <b>WhatsApp do provedor</b> — a conversa abre com um texto curto já preenchido. 3) Revise e envie.
+      4) Se pedirem comprovação, anexe o <b>pacote .zip</b> baixado acima (no WhatsApp: anexar → Documento).
+      5) Guarde o protocolo/número da conversa.
+    </div>
+    <div id="tkWhatsappHelp" class="sysbox" style="margin:0 0 12px">
+      <b>Atendimento por WhatsApp?</b> 1) Configure o número do suporte na aba <b>Configuração</b>.
+      2) Toque em <b>WhatsApp do provedor</b> — a conversa abre com um texto curto já preenchido. 3) Revise e envie.
+      4) Se pedirem comprovação, anexe o <b>pacote .zip</b> baixado acima (no WhatsApp: clipe de anexar → Documento).
+      5) Guarde o protocolo/número da conversa.
+    </div>
     <label style="display:block;font-size:12px;font-weight:700;color:#8fa6bd;margin-bottom:6px">TEXTO DO CHAMADO (editável — atualiza com os campos acima)</label>
     <textarea class="tickettext" id="ticketText">carregando…</textarea>
     <div class="wbtns">
       <button class="plain" id="btnTicketCopy" style="background:linear-gradient(180deg,#2b6cb0,#1d4e89);color:#fff;border-color:#2b6cb0;font-weight:800">Copiar texto</button>
       <a id="btnTicketZip" class="plain" style="text-decoration:none;display:inline-block" href="#" download>Baixar pacote .zip de evidências</a>
       <a id="btnTicketSite" class="plain" style="text-decoration:none;display:none" href="#" target="_blank" rel="noopener">Abrir site do provedor</a>
+      <a id="btnTicketWhatsapp" class="plain" style="text-decoration:none;display:none;background:linear-gradient(180deg,#1faa59,#178a4c);color:#fff;border-color:#1faa59;font-weight:800" href="#" target="_blank" rel="noopener">WhatsApp do provedor</a>
+      <button class="plain" id="btnTicketWebhook">Enviar ao provedor (webhook)</button>
+      <label class="chk"><input type="checkbox" id="tkWebhookZip"> anexar .zip no webhook</label>
       <button class="plain" id="btnTicketClose">Fechar</button>
       <span class="muted" id="ticketStatus"></span>
     </div>
@@ -326,6 +350,8 @@
         <div class="wfield"><label>Provedor (detectado automaticamente — ajuste se precisar)</label><input id="wizProvider" placeholder="ex.: CRAVNET"></div>
         <div class="wfield"><label>Modelo do roteador (detectado via UPnP quando possível)</label><input id="wizModel" placeholder="ex.: MR30G"></div>
         <div class="wfield"><label>URL de suporte/abertura de chamado (opcional)</label><input id="wizProviderUrl" type="url" placeholder="https://suporte.do-provedor/..."></div>
+        <div class="wfield"><label>WhatsApp do suporte (DDI+DDD+número, do provedor)</label><input id="wizWhatsapp" inputmode="tel" placeholder="ex.: 5511999999999"></div>
+        <div class="wfield"><label>URL do webhook do provedor (segredo — salva criptografada)</label><input id="wizWebhookUrl" type="password" autocomplete="new-password" placeholder="https://... (vazio = manter)"><span class="muted" id="wizWebhookState"></span></div>
         <div class="wfield"><label>Usuário web</label><input id="wizUser" value="admin"></div>
         <div class="wfield"><label>Senha da página web (vazio = manter a salva)</label><input id="wizPass" type="password" autocomplete="new-password" placeholder="••••••••"></div>
         <div class="wfield"><label>Comunidade SNMP (só se você habilitou SNMP no roteador)</label><input id="wizCommunity" type="password" placeholder="vazio = manter"></div>
@@ -336,6 +362,8 @@
         <label class="chk"><input type="checkbox" id="wizWeb" checked> Login web somente-leitura (log/clientes)</label>
         <label class="chk"><input type="checkbox" id="wizSnmp"> SNMP somente-leitura</label>
         <label class="chk"><input type="checkbox" id="wizClearPass"> remover senha salva</label>
+        <label class="chk"><input type="checkbox" id="wizWebhookEnabled"> disparar webhook automaticamente a cada snapshot de anomalia</label>
+        <label class="chk"><input type="checkbox" id="wizClearWebhook"> remover webhook salvo</label>
       </div>
       <div id="wizHint" class="muted" style="white-space:pre-line;margin:10px 0 0"></div>
       <div class="wbtns">
@@ -420,6 +448,15 @@
   <section class="card helpsec" data-tab="help">
     <h2>Ajuda — como tirar o máximo do NetLens</h2>
     <p class="sub">O NetLens mede sua conexão por trechos (computador → roteador → provedor → internet), guarda evidências dos momentos ruins e aponta <b>onde</b> está o gargalo — para você corrigir o que é local e, se for o provedor, abrir o chamado já com provas.</p>
+
+    <h3>Mapa visual — onde fica cada coisa</h3>
+    <p>Capturas reais das telas (com os seus dados). Os números vermelhos marcam onde clicar/olhar:</p>
+    <div class="helpgrid">
+      <figure class="shot"><div class="shotwrap"><img src="/assets/help-overview.jpg" alt="Tela Visão geral"><span class="pin" style="left:22%;top:9%">1</span><span class="pin" style="left:30%;top:32%">2</span><span class="pin" style="left:56%;top:70%">3</span></div><figcaption><b>Visão geral</b> — <span class="pin inline">1</span> menu de telas · <span class="pin inline">2</span> veredito + diagrama dos 3 trechos · <span class="pin inline">3</span> gráfico do dia (vermelho = até o roteador)</figcaption></figure>
+      <figure class="shot"><div class="shotwrap"><img src="/assets/help-router.jpg" alt="Tela Roteador"><span class="pin" style="left:26%;top:30%">1</span><span class="pin" style="left:52%;top:72%">2</span></div><figcaption><b>Roteador</b> — <span class="pin inline">1</span> modelo/uptime/WAN/clientes · <span class="pin inline">2</span> log interno recente do aparelho</figcaption></figure>
+      <figure class="shot"><div class="shotwrap"><img src="/assets/help-logs.jpg" alt="Tela Logs"><span class="pin" style="left:30%;top:19%">1</span><span class="pin" style="left:60%;top:44%">2</span></div><figcaption><b>Logs</b> — <span class="pin inline">1</span> filtros (origem, nível, texto) · <span class="pin inline">2</span> linhas com selo de nível (ANOMALIA/INFO/…)</figcaption></figure>
+      <figure class="shot"><div class="shotwrap"><img src="/assets/help-config.jpg" alt="Tela Configuração"><span class="pin" style="left:42%;top:27%">1</span><span class="pin" style="left:42%;top:58%">2</span><span class="pin" style="left:24%;top:80%">3</span></div><figcaption><b>Configuração</b> — <span class="pin inline">1</span> rede/provedor detectados · <span class="pin inline">2</span> senha salva criptografada · <span class="pin inline">3</span> Testar conexão → Salvar</figcaption></figure>
+    </div>
 
     <h3>1 · Visão geral: leia em 10 segundos</h3>
     <ul>
@@ -607,10 +644,27 @@ function renderHero(stats, latest) {
   $("heroTitle").textContent = pv.headline;
   $("heroExplain").textContent = pv.explain;
   $("heroCard").className = "hero " + pv.heroClass;
-  const gwP95 = o ? o.gateway_ms.p95 : null;
-  const beyP95 = o ? o.beyond_gw_ms.p95 : null;
-  const provP95 = o ? o.provhop_ms.p95 : null;
-  const extP95 = o ? o.ext_ms.p95 : null;
+  // trechos do hero: medições recentes da MESMA interface atual (cabo x Wi-Fi não se misturam)
+  const latestRec = state.latest && state.latest.record;
+  const curIface = latestRec ? (latestRec.iface || null) : null;
+  const recent = curIface ? state.records.filter(r => r.iface === curIface).slice(-30) : [];
+  const pctOf = (arr, p) => {
+    if (!arr.length) return null;
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.min(s.length - 1, Math.max(0, Math.round(p / 100 * (s.length - 1))))];
+  };
+  const vals = k => recent.map(r => r[k]).filter(v => v != null);
+  const useRecent = recent.length >= 5;
+  const recGw = useRecent ? pctOf(vals("gw_avg"), 95) : null;
+  const recExt = useRecent ? pctOf(vals("ext_avg"), 95) : null;
+  const recProv = useRecent ? pctOf(vals("provhop_avg"), 95) : null;
+  const recBey = useRecent ? pctOf(recent.map(r => (r.gw_avg != null && r.ext_avg != null) ? r.ext_avg - r.gw_avg : null).filter(v => v != null), 95) : null;
+  const gwP95 = recGw != null ? recGw : (o ? o.gateway_ms.p95 : null);
+  const beyP95 = recBey != null ? recBey : (o ? o.beyond_gw_ms.p95 : null);
+  const provP95 = recProv != null ? recProv : (o ? o.provhop_ms.p95 : null);
+  const extP95 = recExt != null ? recExt : (o ? o.ext_ms.p95 : null);
+  const connType = (latestRec && latestRec.connection_type)
+    || (curIface && curIface.startsWith("wl") ? "wifi" : curIface ? "ethernet" : null);
   const s1 = segStatus(gwP95, 10, 25);
   let s2 = segStatus(beyP95, 50, 100);
   let s2note = "tempo extra depois do roteador";
@@ -619,8 +673,18 @@ function renderHero(stats, latest) {
     s2note = "difícil avaliar enquanto o trecho 1 está ruim";
   }
   const s3 = segStatus(extP95, 100, 200);
+  const seg1Where = $("seg1WhereText");
+  if (seg1Where) seg1Where.textContent = `1 · Computador → roteador (${connType === "ethernet" ? "cabo" : connType === "wifi" ? "Wi-Fi" : "rede local"})`;
+  const connBadge = $("connBadge");
+  if (connBadge) {
+    connBadge.innerHTML = connType === "ethernet"
+      ? `Conectado via <b>cabo</b> (${esc(curIface || "")}) — compare com as medições Wi-Fi do período nas tabelas/detalhes.`
+      : connType === "wifi"
+        ? `Conectado via <b>Wi-Fi</b> (${esc((latestRec && latestRec.ssid) || "")}${latestRec && latestRec.signal != null ? ` · sinal ${esc(latestRec.signal)} dBm` : ""})`
+        : "";
+  }
   setSeg("seg1", gwP95 == null ? "—" : `${fmt(gwP95)} <small>ms</small>`, s1,
-    `tempo até o roteador · normal: menos de 10 ms`);
+    `tempo até o roteador · normal: menos de 10 ms${useRecent ? ` · agora, via ${connType === "ethernet" ? "cabo" : "Wi-Fi"} (últimas medições desta interface)` : ""}`);
   setSeg("seg2", beyP95 == null ? "—" : `${fmt(beyP95)} <small>ms</small>`, s2,
     (provP95 != null ? `1º salto da CRAVNET: ${fmt(provP95)} ms · ` : "") + s2note);
   setSeg("seg3", extP95 == null ? "—" : `${fmt(extP95)} <small>ms</small>`, s3,
@@ -880,7 +944,7 @@ function renderRouter(data, syslog) {
     item("Página de administração", h.status ? `HTTP ${h.status}` : "sem resposta",
       h.status ? (h.title || h.server || "respondeu") : (h.error || ""), h.status ? "ok" : "bad"),
     item("Acesso web (login concedido)", web.authenticated ? "autenticado" : (web.skipped ? "sem senha configurada" : "sem acesso"),
-      web.error || (web.authenticated ? "somente leitura (log/clientes)" : ""), web.authenticated ? "ok" : ""),
+      web.error || (web.authenticated ? "somente leitura (log/clientes)" + (web.timings && web.timings.total_ms != null ? " · consulta ~" + (web.timings.total_ms / 1000).toFixed(1) + "s a cada sondagem" : "") : ""), web.authenticated ? "ok" : ""),
     item("Log interno do roteador", web.sys_log_count != null ? `${web.sys_log_count} eventos` : "—",
       (web.sys_log && web.sys_log.length) ? String(web.sys_log[web.sys_log.length - 1].msg).slice(0, 90) : (web.sys_log_error || ""), ""),
     item("Dispositivos na rede", (web.clients && web.clients.length) ? `${web.clients.length} clientes Wi-Fi` : ((web.dhcp_clients && web.dhcp_clients.length) ? `${web.dhcp_clients.length} leases DHCP` : "—"),
@@ -984,6 +1048,10 @@ async function loadSettings() {
     $("wizModel").value = s.model || d.router_model || "";
     $("wizProviderUrl").value = s.provider_url || "";
     PROVIDER_URL = s.provider_url || "";
+    $("wizWhatsapp").value = s.whatsapp || "";
+    WHATSAPP_NUMBER = s.whatsapp || "";
+    $("wizWebhookEnabled").checked = !!s.webhook_enabled;
+    $("wizWebhookState").textContent = s.has_webhook_url ? `webhook salvo (${s.webhook_host || "configurado"})` : "nenhum webhook salvo";
     const pv = d.provider || {};
     const ptrTxt = Object.entries(pv.ptrs || {}).slice(0, 3).map(([ip, h]) => `${ip} → ${h}`).join(" · ");
     const neighTxt = (d.neighbors || []).slice(0, 6).map(n => n.ip).join(", ");
@@ -1013,6 +1081,10 @@ function wizPayload() {
     provider: $("wizProvider").value.trim(),
     model: $("wizModel").value.trim(),
     provider_url: $("wizProviderUrl").value.trim(),
+    whatsapp: $("wizWhatsapp").value.trim(),
+    webhook_enabled: $("wizWebhookEnabled").checked,
+    webhook_url: $("wizWebhookUrl").value.trim() || undefined,
+    clear_webhook_url: $("wizClearWebhook").checked,
     username: $("wizUser").value.trim(),
     upnp_enabled: $("wizUpnp").checked,
     web_enabled: $("wizWeb").checked,
@@ -1030,6 +1102,7 @@ async function wizSave() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     $("wizPass").value = ""; $("wizCommunity").value = ""; $("wizClearPass").checked = false;
+    $("wizWebhookUrl").value = ""; $("wizClearWebhook").checked = false;
     $("wizResult").textContent = "Salvo. Vale a partir da próxima sondagem ao roteador (até o intervalo configurado).";
     loadSettings();
   } catch (e) { $("wizResult").textContent = "Erro ao salvar: " + e.message; }
@@ -1130,6 +1203,7 @@ $("logSearch").addEventListener("input", renderLogs);
 /* ---------- spotlight: foco alternando no trecho com problema ---------- */
 let SPOT = { idx: 0, timer: null, list: [] };
 let PROVIDER_URL = "";
+let WHATSAPP_NUMBER = "";
 function positionTravel(seg) {
   const dot = $("travelDot");
   if (!dot || !seg) return;
@@ -1201,12 +1275,37 @@ async function refreshTicketText() {
     freq: f.freq, horario: f.when, tentativas: f.tried.join(","),
   });
   $("btnTicketZip").href = "/api/ticket.zip?" + qs.toString();
+  refreshWhatsappLink(f);
 }
 let tkDebounce = null;
 function tkChanged() {
   clearTimeout(tkDebounce);
   tkDebounce = setTimeout(refreshTicketText, 400);
 }
+async function refreshWhatsappLink(f) {
+  const btn = $("btnTicketWhatsapp");
+  if (!WHATSAPP_NUMBER) { btn.style.display = "none"; return; }
+  try {
+    const r = await fetch("/api/ticket/text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(f || tkFields()), format: "whatsapp" }) });
+    const d = await r.json();
+    if (r.ok && d.text) {
+      btn.href = "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(d.text);
+      btn.style.display = "";
+    }
+  } catch (e) { /* sem WhatsApp configurado acessivel */ }
+}
+$("btnTicketWebhook").addEventListener("click", async () => {
+  $("ticketStatus").textContent = "enviando ao provedor (webhook)…";
+  try {
+    const r = await fetch("/api/ticket/webhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_zip: $("tkWebhookZip").checked }) });
+    const d = await r.json();
+    $("ticketStatus").textContent = (r.ok && d.ok)
+      ? "Enviado ao provedor (HTTP " + d.status + "). Abra o chamado no painel do provedor para acompanhar."
+      : "Falha no envio: " + (d.error || ("HTTP " + r.status)) + " — use Copiar texto / baixar o .zip.";
+  } catch (e) {
+    $("ticketStatus").textContent = "Falha no envio: " + e.message;
+  }
+});
 async function openTicket() {
   const p = $("ticketPanel");
   p.hidden = false;

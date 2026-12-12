@@ -14,6 +14,7 @@ Padrao: 127.0.0.1:8787 (uso local). Rode como servico systemd de usuario
 (netmonitor-web.service) para subir sozinho no boot.
 """
 import argparse
+import base64
 import json
 import os
 import re
@@ -154,6 +155,9 @@ def slim(r):
     return {
         "ts": r.get("ts"), "ts_local": r.get("ts_local"), "hour": r.get("hour"),
         "intensive": r.get("intensive_window"), "iface": r.get("iface"),
+        "connection_type": r.get("connection_type") or (
+            "ethernet" if str(r.get("iface") or "").startswith(("enp", "eth", "eno", "enx"))
+            else "wifi" if str(r.get("iface") or "").startswith(("wl", "wlan")) else "other"),
         "gateway_ip": r.get("gateway_ip"),
         "gw_avg": gw.get("avg_ms"), "gw_max": gw.get("max_ms"), "gw_loss": gw.get("loss_pct"),
         "ext_avg": e1.get("avg_ms"), "ext_loss": e1.get("loss_pct"),
@@ -601,6 +605,17 @@ def _detected_info():
             "provider": _detect_provider(last)}
 
 
+def _host_only(url):
+    try:
+        p = urlparse(url)
+        if not p.hostname:
+            return ""
+        port = f":{p.port}" if p.port else ""
+        return f"{p.scheme}://{p.hostname}{port}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _settings_view():
     base = _base_router_cfg()
     eff = router_mod.load_effective_router_cfg(base)
@@ -631,6 +646,10 @@ def _settings_view():
         "provider": stored.get("provider", ""),
         "model": stored.get("model", ""),
         "provider_url": stored.get("provider_url", ""),
+        "whatsapp": stored.get("whatsapp", ""),
+        "webhook_enabled": bool(eff.get("webhook_enabled", False)),
+        "has_webhook_url": bool(st.get("has_webhook_url")),
+        "webhook_host": _host_only(eff.get("webhook_url") or ""),
         "presets": [{"id": k, "label": v["label"], "web_client": v["web_client"],
                      "hint": v["hint"]} for k, v in router_mod.BRANDS.items()],
         "detected": _detected_info(),
@@ -663,6 +682,13 @@ def _clean_settings_body(body):
         out["provider_url"] = u
     if "model" in body:
         out["model"] = str(body.get("model") or "")[:128]
+    if "whatsapp" in body:
+        digits = re.sub(r"\D", "", str(body.get("whatsapp") or ""))
+        if digits and not (10 <= len(digits) <= 15):
+            raise ValueError("whatsapp invalido (use DDI+DDD+numero, ex. 5511999999999)")
+        out["whatsapp"] = digits
+    if "webhook_enabled" in body:
+        out["webhook_enabled"] = bool(body["webhook_enabled"])
     for k in ("web_enabled", "upnp_enabled", "snmp_enabled"):
         if k in body:
             out[k] = bool(body[k])
@@ -681,6 +707,13 @@ def _clean_settings_body(body):
         secrets_upd["snmp_community"] = str(body["snmp_community"])[:128]
     if body.get("clear_snmp_community"):
         secrets_upd["snmp_community"] = None
+    if body.get("webhook_url"):
+        u = str(body["webhook_url"]).strip()[:500]
+        if not re.match(r"https?://", u):
+            raise ValueError("webhook_url deve comecar com http:// ou https://")
+        secrets_upd["webhook_url"] = u
+    if body.get("clear_webhook_url"):
+        secrets_upd["webhook_url"] = None
     return out, secrets_upd
 
 
@@ -692,7 +725,7 @@ def _save_settings(body):
     settings["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
     _write_json_atomic(settings_path, settings)
     if secrets_upd:
-        secrets = _read_json_safe(secrets_path)
+        secrets = router_mod.decrypt_secrets()  # plano (descriptografado), nunca o bruto cifrado
         for k, v in secrets_upd.items():
             if v is None:
                 secrets.pop(k, None)
@@ -794,7 +827,12 @@ def _ticket_summary():
         evid.append("dados do roteador via web (log interno, DHCP e clientes Wi-Fi)")
     if up.get("found"):
         evid.append("dados UPnP do roteador (modelo, IP WAN, uptime, trafego)")
+    last_rec = recs[-1] if recs else {}
+    conn_type = last_rec.get("connection_type") or (
+        "ethernet" if str(last_rec.get("iface") or "").startswith(("enp", "eth", "eno", "enx"))
+        else "wifi" if str(last_rec.get("iface") or "").startswith(("wl", "wlan")) else "other")
     return {
+        "connection_type": conn_type, "iface": last_rec.get("iface"),
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "provider": settings.get("provider") or bundle.get("provider") or "seu provedor",
         "provider_url": settings.get("provider_url") or "",
@@ -828,6 +866,9 @@ def _ticket_text(summary, client):
     lines.append(f"Provedor: {summary['provider']}")
     if summary.get("router_model"):
         lines.append(f"Roteador: {summary['router_model']}")
+    if summary.get("connection_type"):
+        via = "cabo Ethernet" if summary["connection_type"] == "ethernet" else "Wi-Fi" if summary["connection_type"] == "wifi" else summary["connection_type"]
+        lines.append(f"Conexão do PC de diagnóstico: via {via} ({summary.get('iface') or ''})")
     lines.append("")
     lines.append("Problema: lentidão acentuada (páginas e serviços lentos) sem queda total do link, repetindo no horário acima.")
     la = summary.get("last_anomaly")
@@ -857,6 +898,45 @@ def _ticket_text(summary, client):
     lines.append("")
     lines.append(f"Gerado automaticamente pelo NetLens em {summary['generated_at']} a partir de {summary['samples']} medições ({summary['first_day']} a {summary['last_day']}).")
     return "\n".join(lines) + "\n"
+
+
+def _ticket_text_whatsapp(summary, client):
+    """Versao curta para WhatsApp (limite pratico de URL wa.me ~1800 chars)."""
+    t = summary["periods"]["tarde"]
+    m = summary["periods"]["manha"]
+    f = report_mod.fmt
+    freq = client.get("freq") or "todos os dias"
+    when = client.get("when") or "por volta das 16h"
+    lines = [f"*NetLens — chamado de lentidão* ({freq} {when})", ""]
+    who = " · ".join(x for x in [client.get("name"), client.get("address"), client.get("phone")] if x)
+    if who:
+        lines.append(who)
+    if client.get("protocol"):
+        lines.append(f"Protocolo anterior: {client['protocol']}")
+    lines.append(f"Provedor: {summary['provider']}")
+    lines.append("")
+    lines.append("Problema: internet lenta no horário acima, sem queda total do link.")
+    la = summary.get("last_anomaly")
+    if la:
+        lines.append(f"Última ocorrência: {la.get('ts')} ({', '.join(la.get('flags') or [])})")
+    lines.append("")
+    lines.append(f"*Diagnóstico NetLens:* {summary['verdict_title']}")
+    lines.append(f"- Até o roteador (tarde): {f(t['gateway_p95'])} ms (normal <10 ms)")
+    lines.append(f"- Até a internet (tarde): {f(t['external_p95'])} ms")
+    retry_t = f"{t['retry_mean'] * 100:.0f}%" if t.get("retry_mean") is not None else "—"
+    lines.append(f"- Wi-Fi: sinal {f(t['signal_mean'])} dBm · reenvios {retry_t}")
+    lines.append(f"- Download (tarde/manhã): {f(t['dl_mean'], 1)} / {f(m['dl_mean'], 1)} Mbps")
+    if summary.get("router_model"):
+        lines.append(f"- Roteador: {summary['router_model']}" + (f" · WAN {summary['router_wan']}" if summary.get("router_wan") else ""))
+    tried = client.get("tried") or []
+    if tried:
+        lines.append(f"Já tentei: {'; '.join(tried)}.")
+    lines.append("")
+    lines.append("Peço verificação de saturação/CGNAT e níveis ópticos no horário. Tenho pacote de evidências (.zip com relatório, medições e log do roteador) para enviar se precisarem.")
+    text = "\n".join(lines)
+    if len(text) > 1850:
+        text = text[:1820].rstrip() + "\n…(detalhes no pacote de evidências)"
+    return text + "\n"
 
 
 def _ticket_summary_md(summary):
@@ -1054,6 +1134,13 @@ class Handler(BaseHTTPRequestHandler):
                                         "mtime": datetime.fromtimestamp(d.stat().st_mtime).astimezone().isoformat(timespec="seconds"),
                                         "files": sorted(f.name for f in d.iterdir() if f.is_file())})
                 self._json({"snapshots": out}); return
+            if path.startswith("/assets/"):
+                rel = path[len("/assets/"):]
+                target = (BASE / "assets" / rel).resolve()
+                if (BASE / "assets").resolve() not in target.parents or not target.is_file():
+                    self.send_response(404); self.end_headers(); return
+                ctype = "image/png" if target.suffix == ".png" else "image/jpeg" if target.suffix in (".jpg", ".jpeg") else "application/octet-stream"
+                self._file(target, ctype); return
             if path.startswith("/snapshots/"):
                 rel = path[len("/snapshots/"):]
                 target = (SNAPSHOTS / rel).resolve()
@@ -1074,7 +1161,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         path = unquote(u.path)
-        if path not in ("/api/settings", "/api/settings/test", "/api/ticket/text"):
+        if path not in ("/api/settings", "/api/settings/test", "/api/ticket/text", "/api/ticket/webhook"):
             self._json({"error": "rota nao encontrada", "path": path}, code=404)
             return
         try:
@@ -1093,7 +1180,27 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/ticket/text":
                 client = {k: body.get(k) for k in ("name", "address", "phone", "protocol", "freq", "when")}
                 client["tried"] = body.get("tried") or []
-                self._json({"text": _ticket_text(_ticket_summary(), client)})
+                summary = _ticket_summary()
+                if isinstance(body, dict) and body.get("format") == "whatsapp":
+                    self._json({"text": _ticket_text_whatsapp(summary, client)})
+                else:
+                    self._json({"text": _ticket_text(summary, client)})
+            elif path == "/api/ticket/webhook":
+                eff = router_mod.load_effective_router_cfg(_base_router_cfg())
+                url = eff.get("webhook_url") or ""
+                if not url:
+                    self._json({"error": "webhook nao configurado (aba Configuracao)"}, code=400)
+                else:
+                    summary = _ticket_summary()
+                    payload = {"event": "netlens.ticket", "generated_at": summary["generated_at"],
+                               "provider": summary["provider"], "summary": summary,
+                               "ticket_text": _ticket_text(summary, {})}
+                    if isinstance(body, dict) and body.get("include_zip"):
+                        zipdata, _sm = _ticket_zip({})
+                        payload["package_zip_base64"] = base64.b64encode(zipdata).decode()
+                    res = router_mod.send_ticket_webhook(url, payload)
+                    self._json({"ok": bool(res.get("ok")), "status": res.get("status"),
+                                "error": res.get("error")})
             else:
                 self._json({"ok": True, "result": _run_settings_test(body)})
         except ValueError as e:

@@ -107,11 +107,19 @@ def run(cmd, timeout=20):
 def ping(target, count=5, interval=0.2, timeout_each=1):
     if not target or not shutil.which("ping"):
         return {"target": target, "error": "ping indisponivel/alvo vazio"}
-    cmd = ["ping", "-n", "-c", str(count), "-i", str(interval), "-W", str(timeout_each), target]
-    rc, out, err = run(cmd, timeout=count * (interval + timeout_each) + 5)
+    if sys.platform.startswith("win"):
+        cmd = ["ping", "-n", str(count), "-w", str(int(timeout_each * 1000)), target]
+        rc, out, err = run(cmd, timeout=count * (timeout_each + 1) + 5)
+    else:
+        cmd = ["ping", "-n", "-c", str(count), "-i", str(interval), "-W", str(timeout_each), target]
+        rc, out, err = run(cmd, timeout=count * (interval + timeout_each) + 5)
     times = [float(x) for x in re.findall(r"time[=<]\s*([\d.]+)\s*ms", out)]
     res = {"target": target, "sent": count, "times_ms": [round(t, 2) for t in times]}
     m = re.search(r"(\d+) packets transmitted, (\d+) received, (?:\+?\d+ errors?, )?([\d.]+)% packet loss", out)
+    if not m:  # Windows: "Packets: Sent = 5, Received = 5, Lost = 0"
+        mw = re.search(r"Sent\s*=\s*(\d+),\s*Received\s*=\s*(\d+).*?Lost\s*=\s*\d+\s*\(([\d.]+)% loss\)", out, re.S)
+        if mw:
+            m = mw
     if m:
         res["recv"] = int(m.group(2)); res["loss_pct"] = float(m.group(3))
     else:
@@ -128,9 +136,20 @@ def ping(target, count=5, interval=0.2, timeout_each=1):
 
 def default_route():
     gw = iface = None
-    rc, out, _ = run(["ip", "route", "show", "default"], timeout=5)
-    if rc == 0 and out.strip():
-        m = re.search(r"default via ([\d.]+) dev (\S+)", out)
+    if shutil.which("ip"):  # Linux
+        rc, out, _ = run(["ip", "route", "show", "default"], timeout=5)
+        if rc == 0 and out.strip():
+            m = re.search(r"default via ([\d.]+) dev (\S+)", out)
+            if m:
+                gw, iface = m.group(1), m.group(2)
+    if not gw and shutil.which("netstat"):  # macOS/BSD: "default  GW  UGSc  en0"
+        _rc, out, _ = run(["netstat", "-rn"], timeout=5)
+        m = re.search(r"^default\s+([\d.]+)\s+\S+\s+(\S+)", out, re.M)
+        if m:
+            gw, iface = m.group(1), m.group(2)
+    if not gw and sys.platform.startswith("win"):  # Windows: route print -4
+        _rc, out, _ = run(["route", "print", "-4"], timeout=8)
+        m = re.search(r"^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+([\d.]+)\s+([\d.]+)", out, re.M)
         if m:
             gw, iface = m.group(1), m.group(2)
     return gw, iface
@@ -147,8 +166,32 @@ def _int(pat, text):
 
 
 def wifi_stats(iface):
-    """iw link + station dump. Campos numericos prontos para o relatorio."""
+    """iw link + station dump (Linux). Fallbacks best-effort Win/macOS."""
     w = {"iface": iface, "delta_base": False}
+    if sys.platform.startswith("win") and shutil.which("netsh"):
+        _rc, out, _ = run(["netsh", "wlan", "show", "interfaces"], timeout=12)
+        if "SSID" not in out:
+            w["error"] = "netsh sem interface Wi-Fi ativa"
+            return w
+        w["ssid"] = (_int(r"^\s*SSID\s*:\s*(.+)$", out) and re.search(r"^\s*SSID\s*:\s*(.+)$", out, re.M).group(1).strip()) or None
+        w["bssid"] = (re.search(r"^\s*BSSID\s*:\s*([0-9a-fA-F:]+)", out, re.M) or [None, None])[1]
+        pct = _num(r"Signal\s*:\s*(\d+)%", out)
+        w["signal_dbm"] = int(round(pct / 2 - 100)) if pct is not None else None  # aproximacao usual %->dBm
+        w["channel"] = _int(r"Channel\s*:\s*(\d+)", out)
+        w["rx_bitrate_mbps"] = _num(r"Receive rate \(Mbps\)\s*:\s*([\d.]+)", out)
+        w["tx_bitrate_mbps"] = _num(r"Transmit rate \(Mbps\)\s*:\s*([\d.]+)", out)
+        w["raw_link"] = out.strip()
+        return w
+    if sys.platform == "darwin" and shutil.which("system_profiler"):
+        _rc, out, _ = run(["system_profiler", "SPAirPortDataType"], timeout=25)
+        m = re.search(r"Current Network Information:\s*\n\s*([^:\n]+):", out)
+        w["ssid"] = m.group(1).strip() if m else None
+        w["signal_dbm"] = _int(r"Signal / Noise:\s*(-?\d+)\s*dBm", out)
+        w["tx_bitrate_mbps"] = _num(r"Transmit Rate:\s*([\d.]+)", out)
+        w["raw_link"] = out[:2000]
+        if not w["ssid"]:
+            w["error"] = "system_profiler sem rede atual (permissao/localizacao no macOS pode ser necessaria)"
+        return w
     if not iface or not shutil.which("iw"):
         w["error"] = "iw indisponivel ou sem iface padrao"
         return w
@@ -297,6 +340,16 @@ def mtr_run(target, cycles=10):
 
 
 def traceroute_run(target):
+    if sys.platform.startswith("win") and shutil.which("tracert"):
+        rc, out, _ = run(["tracert", "-d", "-h", "15", "-w", "2000", target], timeout=90)
+        lines = [l.rstrip() for l in out.splitlines()]
+        hops = []
+        for line in lines:
+            m = re.match(r"\s*(\d+)\s+", line)
+            ip = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", line)
+            if m and ip:
+                hops.append({"hop": int(m.group(1)), "ip": ip.group(1), "rest": line.strip()})
+        return {"target": target, "rc": rc, "lines": lines, "hops": hops}
     if not shutil.which("traceroute"):
         return {"target": target, "error": "traceroute indisponivel", "lines": []}
     rc, out, _ = run(["traceroute", "-n", "-w", "2", "-q", "1", "-m", "15", target], timeout=90)
@@ -396,6 +449,31 @@ def public_ip():
 
 
 # ---------------------------------------------------------------- snapshot
+def _notify_snapshot_webhook(cfg, record, sdir):
+    """Avisa o provedor (webhook opt-in do assistente) a cada snapshot concluido."""
+    try:
+        import router as router_mod  # noqa: PLC0415
+        eff = router_mod.load_effective_router_cfg(cfg.get("router") or {})
+        if not (eff.get("webhook_enabled") and eff.get("webhook_url")):
+            return
+        settings = router_mod._read_json_file(BASE / "data" / "settings.json")
+        payload = {
+            "event": "netlens.anomaly_snapshot",
+            "generated_at": record.get("ts"),
+            "provider": settings.get("provider") or "",
+            "flags": record.get("flags") or [],
+            "snapshot": sdir.name,
+            "gateway": {k: (record.get("gateway") or {}).get(k) for k in ("avg_ms", "max_ms", "loss_pct")},
+            "external": {k: (record.get("ext_1111") or {}).get(k) for k in ("avg_ms", "loss_pct")},
+            "wifi": {k: (record.get("wifi") or {}).get(k) for k in ("ssid", "signal_dbm", "retry_ratio_delta")},
+            "router": {k: (record.get("router") or {}).get(k) for k in ("gateway_ip", "mac", "vendor")},
+        }
+        res = router_mod.send_ticket_webhook(eff["webhook_url"], payload, timeout=8.0)
+        log(f"webhook do snapshot: ok={res.get('ok')} status={res.get('status')} erro={res.get('error')}")
+    except Exception as e:  # noqa: BLE001
+        log(f"webhook do snapshot falhou (segue coletando): {e}")
+
+
 def take_snapshot(base, cfg, record, reason, full_tests=True):
     ts = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", reason)[:60]
@@ -470,6 +548,7 @@ def take_snapshot(base, cfg, record, reason, full_tests=True):
          "mtr_1.1.1.1.txt (onde a latencia/perda nasce), iw_station.txt (sinal,\n"
          "bitrate, retries), throughput.json, journal_* (reconexoes/auth timeout).\n"
          "Envie esta pasta (ou o relatorio em ../reports) ao provedor.\n")
+    _notify_snapshot_webhook(cfg, record, sdir)
     log(f"SNAPSHOT salvo em snapshots/{sdir.name} (motivo: {reason})")
     return sdir
 
@@ -574,6 +653,8 @@ class Agent:
             "hour": now_local.hour, "weekday": now_local.strftime("%a"),
             "intensive_window": intensive,
             "gateway_ip": gw_ip, "iface": iface,
+            "connection_type": ("ethernet" if (iface or "").startswith(("enp", "eth", "eno", "enx"))
+                                else "wifi" if (iface or "").startswith(("wl", "wlan")) else "other"),
         }
         rec["gateway"] = ping(gw_ip, 5)
         rec["ext_1111"] = ping(ext1, 5)

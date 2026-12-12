@@ -782,6 +782,8 @@ def _web_read_blocks(gw_ip, body_blocks):
 def web_probe(gw_ip, password_file):
     """Sonda web autenticada (somente leitura). Nunca registra a senha."""
     out = {}
+    _t0 = time.monotonic()
+    _timings = {}
     remaining = _WEB_STATE["auth_fail_until"] - time.monotonic()
     if remaining > 0:
         return {"error": "aguardando cooldown apos login recusado (anti-bloqueio)",
@@ -813,6 +815,7 @@ def web_probe(gw_ip, password_file):
                 syslog_txt = None
         except Exception:  # noqa: BLE001
             syslog_txt = None
+    _timings["login_ou_validacao_ms"] = int((time.monotonic() - _t0) * 1000)
     out["authenticated"] = True
     if syslog_txt:
         out["syslog_txt"] = syslog_txt  # removido antes de gravar no registro; usado no snapshot
@@ -827,31 +830,50 @@ def web_probe(gw_ip, password_file):
                 header["wan"] = line.lstrip("#").strip()
         out["syslog_header"] = header
         out["syslog_bytes"] = len(syslog_txt)
-    # leituras estruturadas criptografadas (log do sistema, DHCP, clientes)
-    try:
-        blocks = _web_read_blocks(gw_ip, "2|1,0,0#3|1,0,0")
-        b2 = blocks.get("2") or {}
-        levels = _list_field(b2, "level"); days = _list_field(b2, "days")
-        hours = _list_field(b2, "hours"); mins = _list_field(b2, "mins"); secs = _list_field(b2, "secs")
-        msgs = _list_field(b2, "msg")
+    # Log do sistema: prefere o syslog.txt ja baixado (7 KB, 1 GET) em vez de
+    # reler os blocos 2/3 cifrados (~50 KB) a cada sonda — mesma informacao,
+    # bem menos trabalho para o roteador. Blocos so se o .txt nao vier.
+    if syslog_txt:
         entries = []
-        lvl_map = {0: "EXCEPTION", 1: "ERROR", 2: "WARNING", 3: "INFO", 4: "INFO"}
-        for idx, msg in enumerate(msgs):
-            if not msg:
-                continue
-            lv = levels[idx] if idx < len(levels) else ""
-            try:
-                lv_name = lvl_map.get(int(lv), lv)
-            except ValueError:
-                lv_name = lv
-            when = ""
-            if idx < len(days) and days[idx]:
-                when = f"{days[idx]}d {hours[idx] if idx < len(hours) else ''}:{mins[idx] if idx < len(mins) else ''}:{secs[idx] if idx < len(secs) else ''}"
-            entries.append({"level": lv_name, "when": when, "msg": msg[:300]})
+        for rawline in syslog_txt.splitlines():
+            m_txt = re.match(r"\s*(\d+)days,\s*(\d{1,2}:\d{2}:\d{2}),\s*(.*)$", rawline)
+            if m_txt:
+                msg = m_txt.group(3).strip()
+                low = msg.lower()
+                lv_name = "ERROR" if ("error" in low or "fail" in low) else ("WARNING" if "warn" in low else "INFO")
+                entries.append({"level": lv_name, "when": f"{m_txt.group(1)}d {m_txt.group(2)}",
+                                "msg": msg[:300]})
+            elif rawline.strip() and not rawline.strip().startswith("#"):
+                entries.append({"level": "EXCEPTION", "when": "", "msg": rawline.strip()[:300]})
         out["sys_log_count"] = len(entries)
         out["sys_log"] = entries[-30:]
-    except Exception as e:  # noqa: BLE001
-        out["sys_log_error"] = f"{type(e).__name__}: {e}"
+        out["sys_log_source"] = "syslog.txt"
+    else:
+        try:
+            blocks = _web_read_blocks(gw_ip, "2|1,0,0#3|1,0,0")
+            b2 = blocks.get("2") or {}
+            levels = _list_field(b2, "level"); days = _list_field(b2, "days")
+            hours = _list_field(b2, "hours"); mins = _list_field(b2, "mins"); secs = _list_field(b2, "secs")
+            msgs = _list_field(b2, "msg")
+            entries = []
+            lvl_map = {0: "EXCEPTION", 1: "ERROR", 2: "WARNING", 3: "INFO", 4: "INFO"}
+            for idx, msg in enumerate(msgs):
+                if not msg:
+                    continue
+                lv = levels[idx] if idx < len(levels) else ""
+                try:
+                    lv_name = lvl_map.get(int(lv), lv)
+                except ValueError:
+                    lv_name = lv
+                when = ""
+                if idx < len(days) and days[idx]:
+                    when = f"{days[idx]}d {hours[idx] if idx < len(hours) else ''}:{mins[idx] if idx < len(mins) else ''}:{secs[idx] if idx < len(secs) else ''}"
+                entries.append({"level": lv_name, "when": when, "msg": msg[:300]})
+            out["sys_log_count"] = len(entries)
+            out["sys_log"] = entries[-30:]
+            out["sys_log_source"] = "blocos"
+        except Exception as e:  # noqa: BLE001
+            out["sys_log_error"] = f"{type(e).__name__}: {e}"
     try:
         blocks = _web_read_blocks(gw_ip, "9|1,0,0")
         b9 = blocks.get("9") or {}
@@ -884,10 +906,12 @@ def web_probe(gw_ip, password_file):
                             "online": onlines[idx] if idx < len(onlines) else "",
                             "txRate": txr[idx] if idx < len(txr) else "",
                             "rxRate": rxr[idx] if idx < len(rxr) else "",
-                            "aveRssi": rssi[idx] if idx < len(rssi) else ""})
+                             "aveRssi": rssi[idx] if idx < len(rssi) else ""})
         out["clients"] = clients[:32]
     except Exception as e:  # noqa: BLE001
         out["clients_error"] = f"{type(e).__name__}: {e}"
+    _timings["total_ms"] = int((time.monotonic() - _t0) * 1000)
+    out["timings"] = _timings
     return out
 
 
@@ -936,12 +960,32 @@ def settings_paths():
     return BASE / "data" / "settings.json", BASE / "data" / "secrets.json"
 
 
+def send_ticket_webhook(url, payload, timeout=8.0):
+    """POST JSON do chamado para o webhook do provedor (somente leitura de rede).
+    Nunca ecoa a URL completa (pode conter token) nos erros."""
+    if not url:
+        return {"ok": False, "error": "webhook nao configurado"}
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json",
+        "User-Agent": "netmonitor-router/1.0 (webhook de chamado, somente envio iniciado pelo usuario/agente)"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            txt = resp.read(2048).decode(errors="replace")
+            return {"ok": 200 <= resp.status < 300, "status": resp.status, "response": txt[:200]}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "status": e.code, "error": f"HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(e).__name__} (verifique a URL no assistente)"}
+
+
 def password_status(base_cfg=None):
     """Status das credenciais salvas SEM expo-las (para a API do wizard)."""
     secrets = decrypt_secrets()
     if secrets.get("web_password"):
         return {"has_password": True, "source": "secrets",
-                "has_snmp_community": bool(secrets.get("snmp_community"))}
+                "has_snmp_community": bool(secrets.get("snmp_community")),
+                "has_webhook_url": bool(secrets.get("webhook_url"))}
     legacy = Path(str((base_cfg or {}).get(
         "web_password_file", "~/.config/netmonitor/router-password"))).expanduser()
     try:
@@ -949,7 +993,8 @@ def password_status(base_cfg=None):
     except OSError:
         has = False
     return {"has_password": bool(has), "source": "legacy" if has else "none",
-            "has_snmp_community": bool(secrets.get("snmp_community"))}
+            "has_snmp_community": bool(secrets.get("snmp_community")),
+            "has_webhook_url": bool(secrets.get("webhook_url"))}
 
 
 def load_effective_router_cfg(base_cfg=None):
@@ -961,12 +1006,13 @@ def load_effective_router_cfg(base_cfg=None):
     brand = settings.get("brand") or cfg.get("brand") or "auto"
     cfg["brand"] = brand if brand in BRANDS else "auto"
     for k in ("gateway_ip", "username", "web_enabled", "upnp_enabled", "http_enabled",
-              "snmp_enabled", "router_interval_s"):
+              "snmp_enabled", "router_interval_s", "webhook_enabled"):
         if k in settings:
             cfg[k] = settings[k]
     cfg.setdefault("username", "admin")
     cfg["snmp_community"] = (secrets.get("snmp_community")
                              or cfg.get("snmp_community") or "")
+    cfg["webhook_url"] = secrets.get("webhook_url") or ""
     pw = secrets.get("web_password") or ""
     if not pw:
         legacy = Path(str(cfg.get("web_password_file",
