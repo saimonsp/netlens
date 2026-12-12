@@ -52,7 +52,7 @@ def main():
              "ext_1111": {"avg_ms": 120.0}, "wifi": {"signal_dbm": -80}}]
     s = report.stats(recs)
     assert s["gateway_ms"]["mean"] == 46.5, s["gateway_ms"]
-    assert s["beyond_gw_ms"]["mean"] == 21.0  # (12-3 + 120-90)/2
+    assert s["beyond_gw_ms"]["mean"] == 19.5  # (12-3 + 120-90)/2
     print("report.stats: OK")
 
     # Importa o dashboard sem subir servidor (main guard)
